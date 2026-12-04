@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Knowledge Base Merger</title>
+    <style>
+      :root {
+        --bg: #f6f7fb;
+        --card: #ffffff;
+        --text: #111827;
+        --muted: #6b7280;
+        --border: #e5e7eb;
+        --primary: #2563eb;
+        --primary-hover: #1d4ed8;
+        --success-bg: #ecfdf5;
+        --success-border: #a7f3d0;
+        --success-text: #065f46;
+        --error-bg: #fef2f2;
+        --error-border: #fecaca;
+        --error-text: #991b1b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 660px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 28px;
+        box-shadow: 0 8px 28px rgba(15, 23, 42, 0.06);
+      }
+
+      h1 {
+        margin: 0 0 6px;
+        font-size: 1.45rem;
+      }
+
+      .subtitle {
+        margin: 0 0 24px;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .field {
+        margin-bottom: 18px;
+      }
+
+      label.field-label {
+        display: block;
+        font-size: 0.86rem;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+
+      .path-row {
+        display: flex;
+        gap: 8px;
+      }
+
+      input[type='text'] {
+        flex: 1;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-size: 0.92rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        color: var(--text);
+        background: #fafafa;
+      }
+
+      input[type='text']:focus {
+        outline: 2px solid rgba(37, 99, 235, 0.2);
+        border-color: var(--primary);
+        background: #fff;
+      }
+
+      button {
+        cursor: pointer;
+        border-radius: 8px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        padding: 10px 14px;
+        border: 1px solid var(--border);
+        background: #fff;
+        color: var(--text);
+        transition: background 0.15s, border-color 0.15s;
+      }
+
+      button:hover:not(:disabled) {
+        background: #f3f4f6;
+      }
+
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      button.primary {
+        width: 100%;
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+        padding: 12px 16px;
+        font-size: 0.96rem;
+        margin-top: 6px;
+      }
+
+      button.primary:hover:not(:disabled) {
+        background: var(--primary-hover);
+      }
+
+      .radio-group {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      .radio-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 14px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        cursor: pointer;
+        transition: border-color 0.15s, background 0.15s;
+      }
+
+      .radio-card:has(input:checked) {
+        border-color: var(--primary);
+        background: #eff6ff;
+      }
+
+      .radio-card input {
+        margin-top: 3px;
+        accent-color: var(--primary);
+      }
+
+      .radio-title {
+        font-weight: 600;
+        font-size: 0.92rem;
+      }
+
+      .radio-desc {
+        font-size: 0.8rem;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+
+      .progress-section {
+        margin-top: 22px;
+        display: none;
+      }
+
+      .progress-section.visible {
+        display: block;
+      }
+
+      .progress-header {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.84rem;
+        margin-bottom: 6px;
+        color: var(--muted);
+      }
+
+      .progress-track {
+        width: 100%;
+        height: 10px;
+        background: #e5e7eb;
+        border-radius: 999px;
+        overflow: hidden;
+      }
+
+      .progress-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--primary);
+        transition: width 0.25s ease;
+      }
+
+      .log-box {
+        margin-top: 12px;
+        background: #0f172a;
+        color: #e2e8f0;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.78rem;
+        line-height: 1.5;
+        padding: 10px 12px;
+        border-radius: 8px;
+        max-height: 170px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+      }
+
+      .banner {
+        margin-top: 16px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        font-size: 0.9rem;
+        display: none;
+      }
+
+      .banner.success {
+        display: block;
+        background: var(--success-bg);
+        border: 1px solid var(--success-border);
+        color: var(--success-text);
+      }
+
+      .banner.error {
+        display: block;
+        background: var(--error-bg);
+        border: 1px solid var(--error-border);
+        color: var(--error-text);
+      }
+
+      /* Folder Browser Modal */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.45);
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+
+      .modal-backdrop.open {
+        display: flex;
+      }
+
+      .modal {
+        width: 100%;
+        max-width: 520px;
+        background: #fff;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 20px 40px rgba(15, 23, 42, 0.2);
+      }
+
+      .modal-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 10px;
+      }
+
+      .modal-header h2 {
+        margin: 0;
+        font-size: 1.05rem;
+      }
+
+      .current-path {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.8rem;
+        background: #f3f4f6;
+        padding: 8px 10px;
+        border-radius: 6px;
+        margin-bottom: 10px;
+        word-break: break-all;
+      }
+
+      .dir-list {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        max-height: 240px;
+        overflow-y: auto;
+        margin-bottom: 12px;
+      }
+
+      .dir-item {
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--border);
+        cursor: pointer;
+        font-size: 0.88rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .dir-item:last-child {
+        border-bottom: none;
+      }
+
+      .dir-item:hover {
+        background: #f3f4f6;
+      }
+
+      .modal-actions {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .new-folder-row {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Knowledge Base Merger</h1>
+      <p class="subtitle">Merge PDF, PPTX, DOCX, Markdown, and TXT files recursively into one document.</p>
+
+      <div class="field">
+        <label class="field-label" for="sourcesInput">Source Folder</label>
+        <div class="path-row">
+          <input type="text" id="sourcesInput" placeholder="sources" />
+          <button type="button" id="browseSourcesBtn">Browse...</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="resultsInput">Destination Folder</label>
+        <div class="path-row">
+          <input type="text" id="resultsInput" placeholder="results" />
+          <button type="button" id="browseResultsBtn">Browse...</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">Output Format</label>
+        <div class="radio-group">
+          <label class="radio-card">
+            <input type="radio" name="format" value="markdown" checked />
+            <div>
+              <div class="radio-title">Markdown (.md)</div>
+              <div class="radio-desc">Generates merged.md + assets/</div>
+            </div>
+          </label>
+          <label class="radio-card">
+            <input type="radio" name="format" value="pdf" />
+            <div>
+              <div class="radio-title">PDF (.pdf)</div>
+              <div class="radio-desc">Generates single merged.pdf</div>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <button type="button" class="primary" id="mergeBtn">Merge Files</button>
+
+      <section class="progress-section" id="progressSection">
+        <div class="progress-header">
+          <span id="progressLabel">Preparing...</span>
+          <span id="progressPercent">0%</span>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <div class="log-box" id="logBox"></div>
+      </section>
+
+      <div class="banner" id="resultBanner"></div>
+    </main>
+
+    <!-- Directory Picker Modal -->
+    <div class="modal-backdrop" id="modalBackdrop">
+      <div class="modal">
+        <div class="modal-header">
+          <h2 id="modalTitle">Select Folder</h2>
+          <button type="button" id="closeModalBtn">Close</button>
+        </div>
+        <div class="current-path" id="modalCurrentPath"></div>
+        <div class="new-folder-row" id="newFolderRow">
+          <input type="text" id="newFolderInput" placeholder="New subfolder name..." />
+          <button type="button" id="createFolderBtn">Create</button>
+        </div>
+        <div class="dir-list" id="dirList"></div>
+        <div class="modal-actions">
+          <button type="button" id="upDirBtn">Parent Folder</button>
+          <button type="button" class="primary" style="width: auto; margin-top: 0" id="selectDirBtn">
+            Use This Folder
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const sourcesInput = document.getElementById('sourcesInput');
+      const resultsInput = document.getElementById('resultsInput');
+      const mergeBtn = document.getElementById('mergeBtn');
+      const progressSection = document.getElementById('progressSection');
+      const progressLabel = document.getElementById('progressLabel');
+      const progressPercent = document.getElementById('progressPercent');
+      const progressFill = document.getElementById('progressFill');
+      const logBox = document.getElementById('logBox');
+      const resultBanner = document.getElementById('resultBanner');
+
+      const modalBackdrop = document.getElementById('modalBackdrop');
+      const modalTitle = document.getElementById('modalTitle');
+      const modalCurrentPath = document.getElementById('modalCurrentPath');
+      const dirList = document.getElementById('dirList');
+      const upDirBtn = document.getElementById('upDirBtn');
+      const selectDirBtn = document.getElementById('selectDirBtn');
+      const closeModalBtn = document.getElementById('closeModalBtn');
+      const newFolderRow = document.getElementById('newFolderRow');
+      const newFolderInput = document.getElementById('newFolderInput');
+      const createFolderBtn = document.getElementById('createFolderBtn');
+
+      let activeTargetInput = null;
+      let currentBrowsePath = '';
+      let parentBrowsePath = null;
+      let activeEventSource = null;
+
+      fetch('/api/defaults')
+        .then((r) => r.json())
+        .then((data) => {
+          sourcesInput.value = data.sources;
+          resultsInput.value = data.results;
+        });
+
+      async function loadDirectory(dirPath) {
+        const res = await fetch(`/api/browse?dir=${encodeURIComponent(dirPath)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Unable to open folder.');
+          return;
+        }
+        currentBrowsePath = data.current;
+        parentBrowsePath = data.parent;
+        modalCurrentPath.textContent = data.current;
+        upDirBtn.disabled = !data.parent;
+
+        dirList.innerHTML = '';
+        if (data.directories.length === 0) {
+          const empty = document.createElement('div');
+          empty.className = 'dir-item';
+          empty.style.color = '#6b7280';
+          empty.textContent = 'No subfolders';
+          dirList.appendChild(empty);
+          return;
+        }
+
+        for (const dir of data.directories) {
+          const item = document.createElement('div');
+          item.className = 'dir-item';
+          item.textContent = `📁 ${dir.name}`;
+          item.addEventListener('click', () => loadDirectory(dir.path));
+          dirList.appendChild(item);
+        }
+      }
+
+      function openFolderModal(targetInput, title, allowCreate) {
+        activeTargetInput = targetInput;
+        modalTitle.textContent = title;
+        newFolderRow.style.display = allowCreate ? 'flex' : 'none';
+        modalBackdrop.classList.add('open');
+        loadDirectory(targetInput.value || '');
+      }
+
+      document.getElementById('browseSourcesBtn').addEventListener('click', () => {
+        openFolderModal(sourcesInput, 'Select Source Folder', false);
+      });
+
+      document.getElementById('browseResultsBtn').addEventListener('click', () => {
+        openFolderModal(resultsInput, 'Select Destination Folder', true);
+      });
+
+      upDirBtn.addEventListener('click', () => {
+        if (parentBrowsePath) loadDirectory(parentBrowsePath);
+      });
+
+      selectDirBtn.addEventListener('click', () => {
+        if (activeTargetInput && currentBrowsePath) {
+          activeTargetInput.value = currentBrowsePath;
+        }
+        modalBackdrop.classList.remove('open');
+      });
+
+      closeModalBtn.addEventListener('click', () => {
+        modalBackdrop.classList.remove('open');
+      });
+
+      createFolderBtn.addEventListener('click', async () => {
+        const name = newFolderInput.value.trim();
+        if (!name || !currentBrowsePath) return;
+        const newPath = `${currentBrowsePath}/${name}`;
+        const res = await fetch('/api/mkdir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dir: newPath }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          alert(data.error || 'Failed to create folder.');
+          return;
+        }
+        newFolderInput.value = '';
+        await loadDirectory(data.created);
+      });
+
+      function appendLog(line) {
+        logBox.textContent += (logBox.textContent ? '\n' : '') + line;
+        logBox.scrollTop = logBox.scrollHeight;
+      }
+
+      mergeBtn.addEventListener('click', () => {
+        if (activeEventSource) {
+          activeEventSource.close();
+        }
+
+        const sources = sourcesInput.value.trim() || 'sources';
+        const results = resultsInput.value.trim() || 'results';
+        const format = document.querySelector('input[name="format"]:checked').value;
+
+        mergeBtn.disabled = true;
+        progressSection.classList.add('visible');
+        progressLabel.textContent = 'Starting...';
+        progressPercent.textContent = '0%';
+        progressFill.style.width = '0%';
+        logBox.textContent = '';
+        resultBanner.className = 'banner';
+        resultBanner.textContent = '';
+
+        const url = `/api/merge?sources=${encodeURIComponent(sources)}&results=${encodeURIComponent(
+          results
+        )}&format=${encodeURIComponent(format)}`;
+
+        const es = new EventSource(url);
+        activeEventSource = es;
+
+        es.addEventListener('status', (e) => {
+          const data = JSON.parse(e.data);
+          progressLabel.textContent = data.message;
+          appendLog(data.message);
+        });
+
+        es.addEventListener('progress', (e) => {
+          const data = JSON.parse(e.data);
+          const pct = Math.round((data.current / data.total) * 100);
+          progressLabel.textContent = `Processing (${data.current}/${data.total}): ${data.file}`;
+          progressPercent.textContent = `${pct}%`;
+          progressFill.style.width = `${pct}%`;
+          appendLog(data.message);
+        });
+
+        es.addEventListener('log', (e) => {
+          const data = JSON.parse(e.data);
+          appendLog(data.message);
+        });
+
+        es.addEventListener('done', (e) => {
+          const data = JSON.parse(e.data);
+          progressLabel.textContent = 'Completed';
+          progressPercent.textContent = '100%';
+          progressFill.style.width = '100%';
+          resultBanner.className = 'banner success';
+          resultBanner.textContent = `Success: ${data.message}`;
+          mergeBtn.disabled = false;
+          es.close();
+        });
+
+        es.addEventListener('failed', (e) => {
+          const data = JSON.parse(e.data);
+          progressLabel.textContent = 'Failed';
+          resultBanner.className = 'banner error';
+          resultBanner.textContent = `Error: ${data.error}`;
+          mergeBtn.disabled = false;
+          es.close();
+        });
+
+        es.onerror = () => {
+          if (mergeBtn.disabled) {
+            progressLabel.textContent = 'Connection lost';
+            resultBanner.className = 'banner error';
+            resultBanner.textContent = 'Error: Lost connection to the local merge server.';
+            mergeBtn.disabled = false;
+          }
+          es.close();
+        };
+      });
+    </script>
+  </body>
+</html>

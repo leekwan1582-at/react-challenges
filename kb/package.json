@@ -1,0 +1,25 @@
+{
+  "name": "kb",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "merge": "node merge.js",
+    "merge:pdf": "node merge_pdf.js",
+    "ui": "node server.js",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "adm-zip": "^0.6.1",
+    "fast-xml-parser": "^5.12.1",
+    "mammoth": "^1.13.0",
+    "pdf-lib": "^1.17.1",
+    "pdf-parse": "^2.4.5",
+    "pdfkit": "^0.21.0",
+    "turndown": "^7.2.5"
+  }
+}
