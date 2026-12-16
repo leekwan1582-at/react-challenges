@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback, useState } from "react";
 import PropTypes from "prop-types";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { gcj02ToWgs84 } from "./utils/coordTransform";
 
 // Fix default marker icon URLs when bundled by Vite
 import iconRetinaUrl from "leaflet/dist/images/marker-icon-2x.png";
@@ -31,6 +32,8 @@ export default function MapView({
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchProvider, setSearchProvider] = useState("nominatim");
+  const [convertGcj02, setConvertGcj02] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
@@ -80,7 +83,60 @@ export default function MapView({
     return Array.isArray(data) ? data : [];
   };
 
-  // Search handler with smart query fallback (e.g. "双廊古镇" -> "双廊" / "双廊镇")
+  // Helper to fetch results from Gemini + Google Search Grounding
+  const fetchGeminiSearch = async (queryText) => {
+    const apiKey = import.meta.env.VITE_GEMINI_API_KEY;
+    if (!apiKey) {
+      throw new Error("MISSING_API_KEY");
+    }
+
+    const model = import.meta.env.VITE_GEMINI_MODEL || "gemini-3.1-flash-lite";
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const prompt = `Find up to 5 real geographic locations matching "${queryText}". Return ONLY a valid JSON array (no markdown, no explanation) where each item has: "name" (string), "display_name" (full address string), "lat" (number, WGS-84 latitude), and "lon" (number, WGS-84 longitude).`;
+
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }]
+      })
+    });
+
+    if (!response.ok) {
+      throw new Error(`Gemini search failed (${response.status})`);
+    }
+
+    const data = await response.json();
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
+    const cleaned = rawText.replace(/```json\s*|```/gi, "").trim();
+    const parsed = JSON.parse(cleaned);
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed
+      .map((item, idx) => {
+        let lat = parseFloat(item.lat);
+        let lon = parseFloat(item.lon);
+        if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+          return null;
+        }
+        if (convertGcj02) {
+          const converted = gcj02ToWgs84(lat, lon);
+          lat = converted.lat;
+          lon = converted.lng;
+        }
+        return {
+          place_id: `gemini-${idx}-${lat}-${lon}`,
+          name: item.name || queryText,
+          display_name: item.display_name || item.name || queryText,
+          lat: lat.toFixed(6),
+          lon: lon.toFixed(6)
+        };
+      })
+      .filter(Boolean);
+  };
+
+  // Search handler dispatching to selected provider
   const handleSearch = async (e) => {
     if (e) e.preventDefault();
     const query = searchQuery.trim();
@@ -91,27 +147,33 @@ export default function MapView({
     setSearchResults([]);
 
     try {
-      // 1. Direct query
-      let results = await fetchNominatim(query);
+      let results = [];
 
-      // 2. Fallback normalization for Chinese town/scenic suffixes (e.g. "双廊古镇" -> "双廊")
-      if (results.length === 0) {
-        const fallbacks = [];
-        if (query.endsWith("古镇") && query.length > 2) {
-          const baseName = query.slice(0, -2); // e.g. "双廊"
-          fallbacks.push(baseName);
-          fallbacks.push(`${baseName}镇`);
-        } else if (query.endsWith("古城") && query.length > 2) {
-          const baseName = query.slice(0, -2);
-          fallbacks.push(baseName);
-          fallbacks.push(`${baseName}市`);
-        } else if (query.endsWith("镇") && query.length > 1) {
-          fallbacks.push(query.slice(0, -1));
-        }
+      if (searchProvider === "gemini") {
+        results = await fetchGeminiSearch(query);
+      } else {
+        // 1. Direct query
+        results = await fetchNominatim(query);
 
-        for (const fb of fallbacks) {
-          results = await fetchNominatim(fb);
-          if (results.length > 0) break;
+        // 2. Fallback normalization for Chinese town/scenic suffixes (e.g. "双廊古镇" -> "双廊")
+        if (results.length === 0) {
+          const fallbacks = [];
+          if (query.endsWith("古镇") && query.length > 2) {
+            const baseName = query.slice(0, -2); // e.g. "双廊"
+            fallbacks.push(baseName);
+            fallbacks.push(`${baseName}镇`);
+          } else if (query.endsWith("古城") && query.length > 2) {
+            const baseName = query.slice(0, -2);
+            fallbacks.push(baseName);
+            fallbacks.push(`${baseName}市`);
+          } else if (query.endsWith("镇") && query.length > 1) {
+            fallbacks.push(query.slice(0, -1));
+          }
+
+          for (const fb of fallbacks) {
+            results = await fetchNominatim(fb);
+            if (results.length > 0) break;
+          }
         }
       }
 
@@ -119,11 +181,19 @@ export default function MapView({
         setSearchResults(results);
         setShowDropdown(true);
       } else {
-        setSearchError("No locations found. Try searching without suffixes (e.g. 双廊, 喜洲, 大理)");
+        setSearchError(
+          searchProvider === "gemini"
+            ? "No locations found via Gemini. Try a more specific query."
+            : "No locations found. Try searching without suffixes (e.g. 双廊, 喜洲, 大理)"
+        );
         setShowDropdown(true);
       }
     } catch (err) {
-      setSearchError("Search service unavailable. Please check connection.");
+      if (err.message === "MISSING_API_KEY") {
+        setSearchError("Missing VITE_GEMINI_API_KEY in .env.local");
+      } else {
+        setSearchError("Search service unavailable. Please check connection.");
+      }
       setShowDropdown(true);
       console.error("Geocoding search failed", err);
     } finally {
@@ -306,12 +376,28 @@ export default function MapView({
         style={{
           top: '12px',
           left: '50px',
-          width: '320px',
+          width: '380px',
           maxWidth: 'calc(100% - 180px)',
           zIndex: 1000
         }}
       >
         <form onSubmit={handleSearch} className="input-group shadow-sm">
+          <select
+            className="form-select form-select-sm bg-light"
+            style={{ maxWidth: '135px' }}
+            value={searchProvider}
+            onChange={(e) => {
+              setSearchProvider(e.target.value);
+              setSearchResults([]);
+              setSearchError("");
+              setShowDropdown(false);
+            }}
+            aria-label="Search provider"
+            title="Select search provider"
+          >
+            <option value="nominatim">OSM (Nominatim)</option>
+            <option value="gemini">Gemini + Search</option>
+          </select>
           <input 
             type="text"
             className="form-control form-control-sm bg-white"
@@ -333,6 +419,21 @@ export default function MapView({
             )}
           </button>
         </form>
+
+        {searchProvider === "gemini" && (
+          <div className="form-check form-check-inline bg-white bg-opacity-75 px-2 py-1 rounded mt-1 shadow-sm small">
+            <input
+              className="form-check-input"
+              type="checkbox"
+              id="gcj02Toggle"
+              checked={convertGcj02}
+              onChange={(e) => setConvertGcj02(e.target.checked)}
+            />
+            <label className="form-check-label text-dark" htmlFor="gcj02Toggle" style={{ fontSize: '0.75rem' }}>
+              Convert GCJ-02 → WGS-84 (China)
+            </label>
+          </div>
+        )}
 
         {/* Search Results Dropdown */}
         {showDropdown && (

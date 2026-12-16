@@ -1,2 +1,4 @@
 travel-planner-solution
 node_modules
+.env
+travel-planner/locations.json

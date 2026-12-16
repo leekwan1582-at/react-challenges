@@ -55,6 +55,7 @@ describe('LocationList Component', () => {
     expect(handleAdd).toHaveBeenCalledWith({
       name: 'Sentosa',
       address: 'Resort Island',
+      visit_date: null,
       lat: '1.25',
       lng: '103.82'
     });
@@ -110,6 +111,7 @@ describe('LocationList Component', () => {
       id: 1,
       name: 'MBS Updated',
       address: '10 Bayfront Ave',
+      visit_date: null,
       lat: '1.2838',
       lng: '103.8591'
     });

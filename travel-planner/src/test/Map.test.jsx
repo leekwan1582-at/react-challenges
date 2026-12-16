@@ -111,4 +111,74 @@ describe('MapView Search on Map', () => {
       expect(screen.getByText(/No locations found/i)).toBeInTheDocument();
     });
   });
+
+  it('switches to Gemini + Google Search provider and shows error when API key is missing', async () => {
+    vi.stubEnv('VITE_GEMINI_API_KEY', '');
+    render(<MapView locations={[]} />);
+
+    const providerSelect = screen.getByLabelText('Search provider');
+    fireEvent.change(providerSelect, { target: { value: 'gemini' } });
+
+    expect(screen.getByLabelText(/Convert GCJ-02/i)).toBeInTheDocument();
+
+    const searchInput = screen.getByPlaceholderText(/Search map/i);
+    fireEvent.change(searchInput, { target: { value: '双廊古镇' } });
+    fireEvent.click(screen.getByTitle('Search destination'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Missing VITE_GEMINI_API_KEY/i)).toBeInTheDocument();
+    });
+
+    vi.unstubAllEnvs();
+  });
+
+  it('fetches and selects results from Gemini + Google Search Grounding', async () => {
+    vi.stubEnv('VITE_GEMINI_API_KEY', 'test-key');
+
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify([
+                    {
+                      name: '双廊古镇',
+                      display_name: '双廊古镇, 大理市, 云南省, 中国',
+                      lat: 25.915,
+                      lon: 100.1927
+                    }
+                  ])
+                }
+              ]
+            }
+          }
+        ]
+      })
+    });
+
+    const handleSearchResultSelect = vi.fn();
+    render(<MapView locations={[]} onSearchResultSelect={handleSearchResultSelect} />);
+
+    fireEvent.change(screen.getByLabelText('Search provider'), { target: { value: 'gemini' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search map/i), { target: { value: '双廊古镇' } });
+    fireEvent.click(screen.getByTitle('Search destination'));
+
+    await waitFor(() => {
+      expect(screen.getByText('双廊古镇, 大理市, 云南省, 中国')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('双廊古镇, 大理市, 云南省, 中国'));
+
+    expect(handleSearchResultSelect).toHaveBeenCalledWith({
+      name: '双廊古镇',
+      address: '双廊古镇, 大理市, 云南省, 中国',
+      lat: 25.915,
+      lng: 100.1927
+    });
+
+    vi.unstubAllEnvs();
+  });
 });

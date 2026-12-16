@@ -4,6 +4,7 @@ import PropTypes from 'prop-types';
 const initialFormState = {
   name: '',
   address: '',
+  visit_date: '',
   lat: '',
   lng: ''
 };
@@ -15,6 +16,7 @@ export default function LocationList({
   onAddLocation,
   onUpdateLocation,
   onDeleteLocation,
+  onMoveLocation,
   selectedCoords = null,
   searchPrefill = null,
   onClearSelectedCoords
@@ -23,6 +25,8 @@ export default function LocationList({
   const [editingId, setEditingId] = useState(null);
   const [errors, setErrors] = useState({});
   const [locationToDelete, setLocationToDelete] = useState(null);
+  const [groupByDate, setGroupByDate] = useState(true);
+  const [collapsedGroups, setCollapsedGroups] = useState({});
 
   // Update form coordinates when map is clicked
   useEffect(() => {
@@ -67,6 +71,7 @@ export default function LocationList({
     setFormData({
       name: location.name || '',
       address: location.address || location.description || '',
+      visit_date: location.visit_date || '',
       lat: location.lat?.toString() || '',
       lng: location.lng?.toString() || ''
     });
@@ -130,6 +135,7 @@ export default function LocationList({
     const payload = {
       name: formData.name.trim(),
       address: formData.address.trim(),
+      visit_date: formData.visit_date || null,
       lat: formData.lat.trim(),
       lng: formData.lng.trim()
     };
@@ -184,6 +190,137 @@ export default function LocationList({
 
   const isEditing = editingId !== null;
 
+  // Group locations by visit_date while preserving original array index for reordering
+  const groupedLocations = (() => {
+    const groups = [];
+    const map = new Map();
+    locations.forEach((loc, idx) => {
+      const key = loc.visit_date || 'Unscheduled';
+      if (!map.has(key)) {
+        const entry = { date: key, items: [] };
+        map.set(key, entry);
+        groups.push(entry);
+      }
+      map.get(key).items.push({ location: loc, index: idx });
+    });
+    return groups;
+  })();
+
+  const toggleGroup = (dateKey) => {
+    setCollapsedGroups((prev) => ({
+      ...prev,
+      [dateKey]: !prev[dateKey]
+    }));
+  };
+
+  const allCollapsed =
+    groupedLocations.length > 0 &&
+    groupedLocations.every((g) => Boolean(collapsedGroups[g.date]));
+
+  const toggleAllGroups = () => {
+    if (allCollapsed) {
+      setCollapsedGroups({});
+    } else {
+      const next = {};
+      groupedLocations.forEach((g) => {
+        next[g.date] = true;
+      });
+      setCollapsedGroups(next);
+    }
+  };
+
+  const renderLocationItem = (location, index) => {
+    const isSelected = activeLocation?.id === location.id;
+    return (
+      <div
+        key={location.id}
+        onClick={() => handleItemClick(location)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            handleItemClick(location);
+          }
+        }}
+        className={`list-group-item list-group-item-action d-flex justify-content-between align-items-center ${
+          isSelected ? 'active text-white' : ''
+        } ${editingId === location.id ? 'border-warning' : ''}`}
+        style={{ cursor: 'pointer' }}
+        title="Click to view and fly to this location on the map"
+      >
+        <div className="me-2">
+          <h6 className={`mb-1 ${isSelected ? 'text-white' : ''}`}>
+            <span className="me-1 fw-bold">{index + 1}.</span>
+            <i className="fas fa-map-marker-alt me-2 text-danger"></i>
+            {location.name}
+          </h6>
+          {!groupByDate && location.visit_date && (
+            <span className={`badge ${isSelected ? 'bg-light text-dark' : 'bg-secondary'} me-2 mb-1`}>
+              <i className="fas fa-calendar-alt me-1"></i>
+              {location.visit_date}
+            </span>
+          )}
+          {(location.address || location.description) && (
+            <small className={`d-block ${isSelected ? 'text-white-50' : 'text-muted'}`}>
+              {location.address || location.description}
+            </small>
+          )}
+          {(location.lat || location.lng) && (
+            <small className={isSelected ? 'text-white-50' : 'text-muted'}>
+              {location.lat}, {location.lng}
+            </small>
+          )}
+        </div>
+        <div className="btn-group btn-group-sm flex-shrink-0">
+          {onMoveLocation && (
+            <>
+              <button
+                type="button"
+                className={`btn ${isSelected ? 'btn-light' : 'btn-outline-secondary'}`}
+                title="Move Up"
+                disabled={index === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveLocation(index, -1);
+                }}
+              >
+                <i className="fas fa-arrow-up"></i>
+              </button>
+              <button
+                type="button"
+                className={`btn ${isSelected ? 'btn-light' : 'btn-outline-secondary'}`}
+                title="Move Down"
+                disabled={index === locations.length - 1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onMoveLocation(index, 1);
+                }}
+              >
+                <i className="fas fa-arrow-down"></i>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className={`btn ${editingId === location.id ? 'btn-warning' : isSelected ? 'btn-light' : 'btn-outline-primary'}`}
+            title="Edit Location"
+            onClick={(e) => handleEditClick(e, location)}
+          >
+            <i className="fas fa-edit"></i>
+          </button>
+          <button
+            type="button"
+            className={`btn ${isSelected ? 'btn-danger text-white' : 'btn-outline-danger'}`}
+            title="Delete Location"
+            onClick={(e) => promptDelete(e, location)}
+          >
+            <i className="fas fa-trash"></i>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="location-list position-relative">
       <h3 className="mb-4">My Travel Destinations</h3>
@@ -219,6 +356,17 @@ export default function LocationList({
             onChange={handleChange}
             className="form-control" 
             placeholder="Enter address or description"
+          />
+        </div>
+
+        <div className="mb-3">
+          <label className="form-label mb-1">Visit Date</label>
+          <input 
+            type="date" 
+            name="visit_date"
+            value={formData.visit_date}
+            onChange={handleChange}
+            className="form-control" 
           />
         </div>
         
@@ -266,69 +414,58 @@ export default function LocationList({
         </div>
       </form>
 
+      {/* Locations List Controls */}
+      {locations.length > 0 && (
+        <div className="d-flex justify-content-between align-items-center mb-2">
+          <button
+            type="button"
+            className={`btn btn-sm ${groupByDate ? 'btn-outline-primary active' : 'btn-outline-secondary'}`}
+            onClick={() => setGroupByDate((prev) => !prev)}
+          >
+            <i className="fas fa-calendar-alt me-1"></i>
+            {groupByDate ? 'Grouped by Date' : 'Flat List'}
+          </button>
+          {groupByDate && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              onClick={toggleAllGroups}
+            >
+              <i className={`fas ${allCollapsed ? 'fa-expand-alt' : 'fa-compress-alt'} me-1`}></i>
+              {allCollapsed ? 'Expand All' : 'Collapse All'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Locations List */}
       <div className="list-group">
         {locations.length === 0 ? (
           <div className="list-group-item text-center text-muted py-3">
             No locations saved yet. Click on the map or use the form above to add one!
           </div>
-        ) : (
-          locations.map(location => {
-            const isSelected = activeLocation?.id === location.id;
+        ) : groupByDate ? (
+          groupedLocations.map((group) => {
+            const isCollapsed = Boolean(collapsedGroups[group.date]);
             return (
-              <div 
-                key={location.id} 
-                onClick={() => handleItemClick(location)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    handleItemClick(location);
-                  }
-                }}
-                className={`list-group-item list-group-item-action d-flex justify-content-between align-items-center ${
-                  isSelected ? 'active text-white' : ''
-                } ${editingId === location.id ? 'border-warning' : ''}`}
-                style={{ cursor: 'pointer' }}
-                title="Click to view and fly to this location on the map"
-              >
-                <div>
-                  <h6 className={`mb-1 ${isSelected ? 'text-white' : ''}`}>
-                    <i className="fas fa-map-marker-alt me-2 text-danger"></i>
-                    {location.name}
-                  </h6>
-                  {(location.address || location.description) && (
-                    <small className={`d-block ${isSelected ? 'text-white-50' : 'text-muted'}`}>
-                      {location.address || location.description}
-                    </small>
-                  )}
-                  {(location.lat || location.lng) && (
-                    <small className={isSelected ? 'text-white-50' : 'text-muted'}>
-                      {location.lat}, {location.lng}
-                    </small>
-                  )}
-                </div>
-                <div className="btn-group btn-group-sm">
-                  <button 
-                    type="button"
-                    className={`btn ${editingId === location.id ? 'btn-warning' : isSelected ? 'btn-light' : 'btn-outline-primary'}`}
-                    title="Edit Location"
-                    onClick={(e) => handleEditClick(e, location)}
-                  >
-                    <i className="fas fa-edit"></i>
-                  </button>
-                  <button 
-                    type="button"
-                    className={`btn ${isSelected ? 'btn-danger text-white' : 'btn-outline-danger'}`}
-                    title="Delete Location"
-                    onClick={(e) => promptDelete(e, location)}
-                  >
-                    <i className="fas fa-trash"></i>
-                  </button>
-                </div>
+              <div key={group.date} className="mb-2">
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.date)}
+                  className="list-group-item list-group-item-action bg-light fw-semibold d-flex justify-content-between align-items-center py-2"
+                >
+                  <span>
+                    <i className={`fas ${isCollapsed ? 'fa-chevron-right' : 'fa-chevron-down'} me-2 text-muted`}></i>
+                    {group.date}
+                  </span>
+                  <span className="badge bg-primary rounded-pill">{group.items.length}</span>
+                </button>
+                {!isCollapsed && group.items.map(({ location, index }) => renderLocationItem(location, index))}
               </div>
             );
           })
+        ) : (
+          locations.map((location, index) => renderLocationItem(location, index))
         )}
       </div>
 
@@ -422,6 +559,7 @@ LocationList.propTypes = {
   onAddLocation: PropTypes.func,
   onUpdateLocation: PropTypes.func,
   onDeleteLocation: PropTypes.func,
+  onMoveLocation: PropTypes.func,
   selectedCoords: PropTypes.shape({
     lat: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     lng: PropTypes.oneOfType([PropTypes.string, PropTypes.number])
