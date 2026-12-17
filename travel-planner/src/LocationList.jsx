@@ -6,7 +6,11 @@ const initialFormState = {
   address: '',
   visit_date: '',
   lat: '',
-  lng: ''
+  lng: '',
+  gcj02_lat: '',
+  gcj02_lng: '',
+  bd09_lat: '',
+  bd09_lng: ''
 };
 
 export default function LocationList({
@@ -40,13 +44,17 @@ export default function LocationList({
     }
   }, [selectedCoords]);
 
-  // Update form name & address if prefilled from map search
+  // Update form name, address & comparison coords if prefilled from map search
   useEffect(() => {
     if (searchPrefill) {
       setFormData((prev) => ({
         ...prev,
         name: searchPrefill.name || prev.name,
-        address: searchPrefill.address || prev.address
+        address: searchPrefill.address || prev.address,
+        gcj02_lat: searchPrefill.gcj02_lat?.toString() ?? prev.gcj02_lat,
+        gcj02_lng: searchPrefill.gcj02_lng?.toString() ?? prev.gcj02_lng,
+        bd09_lat: searchPrefill.bd09_lat?.toString() ?? prev.bd09_lat,
+        bd09_lng: searchPrefill.bd09_lng?.toString() ?? prev.bd09_lng
       }));
       setErrors((prev) => ({ ...prev, name: '' }));
     }
@@ -73,7 +81,11 @@ export default function LocationList({
       address: location.address || location.description || '',
       visit_date: location.visit_date || '',
       lat: location.lat?.toString() || '',
-      lng: location.lng?.toString() || ''
+      lng: location.lng?.toString() || '',
+      gcj02_lat: location.gcj02_lat?.toString() || '',
+      gcj02_lng: location.gcj02_lng?.toString() || '',
+      bd09_lat: location.bd09_lat?.toString() || '',
+      bd09_lng: location.bd09_lng?.toString() || ''
     });
     if (onSelectLocation) {
       onSelectLocation(location);
@@ -137,7 +149,11 @@ export default function LocationList({
       address: formData.address.trim(),
       visit_date: formData.visit_date || null,
       lat: formData.lat.trim(),
-      lng: formData.lng.trim()
+      lng: formData.lng.trim(),
+      ...(formData.gcj02_lat !== '' ? { gcj02_lat: formData.gcj02_lat.trim() } : {}),
+      ...(formData.gcj02_lng !== '' ? { gcj02_lng: formData.gcj02_lng.trim() } : {}),
+      ...(formData.bd09_lat !== '' ? { bd09_lat: formData.bd09_lat.trim() } : {}),
+      ...(formData.bd09_lng !== '' ? { bd09_lng: formData.bd09_lng.trim() } : {})
     };
 
     if (editingId !== null) {
@@ -266,8 +282,18 @@ export default function LocationList({
             </small>
           )}
           {(location.lat || location.lng) && (
-            <small className={isSelected ? 'text-white-50' : 'text-muted'}>
-              {location.lat}, {location.lng}
+            <small className={`d-block ${isSelected ? 'text-white-50' : 'text-muted'}`}>
+              WGS-84: {location.lat}, {location.lng}
+            </small>
+          )}
+          {(location.gcj02_lat || location.gcj02_lng) && (
+            <small className={`d-block ${isSelected ? 'text-white-50' : 'text-muted'}`}>
+              GCJ-02: {location.gcj02_lat}, {location.gcj02_lng}
+            </small>
+          )}
+          {(location.bd09_lat || location.bd09_lng) && (
+            <small className={`d-block ${isSelected ? 'text-white-50' : 'text-muted'}`}>
+              BD-09: {location.bd09_lat}, {location.bd09_lng}
             </small>
           )}
         </div>
@@ -394,6 +420,56 @@ export default function LocationList({
               placeholder="e.g., 103.8198 (-180 to 180)"
             />
             {errors.lng && <div className="invalid-feedback">{errors.lng}</div>}
+          </div>
+        </div>
+
+        <div className="row g-2 mb-3">
+          <div className="col">
+            <label className="form-label mb-1">GCJ-02 Lat</label>
+            <input
+              type="text"
+              name="gcj02_lat"
+              value={formData.gcj02_lat}
+              onChange={handleChange}
+              className="form-control form-control-sm"
+              placeholder="Optional"
+            />
+          </div>
+          <div className="col">
+            <label className="form-label mb-1">GCJ-02 Lng</label>
+            <input
+              type="text"
+              name="gcj02_lng"
+              value={formData.gcj02_lng}
+              onChange={handleChange}
+              className="form-control form-control-sm"
+              placeholder="Optional"
+            />
+          </div>
+        </div>
+
+        <div className="row g-2 mb-3">
+          <div className="col">
+            <label className="form-label mb-1">BD-09 Lat</label>
+            <input
+              type="text"
+              name="bd09_lat"
+              value={formData.bd09_lat}
+              onChange={handleChange}
+              className="form-control form-control-sm"
+              placeholder="Optional"
+            />
+          </div>
+          <div className="col">
+            <label className="form-label mb-1">BD-09 Lng</label>
+            <input
+              type="text"
+              name="bd09_lng"
+              value={formData.bd09_lng}
+              onChange={handleChange}
+              className="form-control form-control-sm"
+              placeholder="Optional"
+            />
           </div>
         </div>
         

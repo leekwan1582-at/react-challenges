@@ -57,3 +57,38 @@ export function gcj02ToWgs84(lat, lng) {
     lng: lng * 2 - mgLng,
   };
 }
+
+/**
+ * Convert WGS-84 coordinates to GCJ-02 (Mars).
+ * Coordinates outside China are returned unchanged.
+ */
+export function wgs84ToGcj02(lat, lng) {
+  if (outOfChina(lat, lng)) {
+    return { lat, lng };
+  }
+  let dLat = transformLat(lng - 105.0, lat - 35.0);
+  let dLng = transformLng(lng - 105.0, lat - 35.0);
+  const radLat = (lat / 180.0) * PI;
+  let magic = Math.sin(radLat);
+  magic = 1 - EE * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180.0) / (((A * (1 - EE)) / (magic * sqrtMagic)) * PI);
+  dLng = (dLng * 180.0) / ((A / sqrtMagic) * Math.cos(radLat) * PI);
+  return {
+    lat: lat + dLat,
+    lng: lng + dLng,
+  };
+}
+
+/**
+ * Convert GCJ-02 coordinates to BD-09 (Baidu).
+ */
+export function gcj02ToBd09(lat, lng) {
+  const xPi = (PI * 3000.0) / 180.0;
+  const z = Math.sqrt(lng * lng + lat * lat) + 0.00002 * Math.sin(lat * xPi);
+  const theta = Math.atan2(lat, lng) + 0.000003 * Math.cos(lng * xPi);
+  return {
+    lat: z * Math.sin(theta) + 0.006,
+    lng: z * Math.cos(theta) + 0.0065,
+  };
+}

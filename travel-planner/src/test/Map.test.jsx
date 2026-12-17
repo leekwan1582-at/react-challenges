@@ -44,12 +44,14 @@ describe('MapView Search on Map', () => {
     // Clicking the result item selects it
     fireEvent.click(screen.getByText('喜洲古镇, 大理市, 云南省, 中国'));
 
-    expect(handleSearchResultSelect).toHaveBeenCalledWith({
-      name: '喜洲古镇',
-      address: '喜洲古镇, 大理市, 云南省, 中国',
-      lat: 25.8565,
-      lng: 100.1300
-    });
+    expect(handleSearchResultSelect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '喜洲古镇',
+        address: '喜洲古镇, 大理市, 云南省, 中国',
+        lat: 25.8565,
+        lng: 100.1300
+      })
+    );
   });
 
   it('falls back to base name when query with 古镇 suffix yields no direct results (e.g. 双廊古镇 -> 双廊)', async () => {
@@ -87,12 +89,14 @@ describe('MapView Search on Map', () => {
 
     fireEvent.click(screen.getByText('双廊, 大理市, 大理白族自治州, 云南省, 671009, 中国'));
 
-    expect(handleSearchResultSelect).toHaveBeenCalledWith({
-      name: '双廊',
-      address: '双廊, 大理市, 大理白族自治州, 云南省, 671009, 中国',
-      lat: 25.9183,
-      lng: 100.1914
-    });
+    expect(handleSearchResultSelect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '双廊',
+        address: '双廊, 大理市, 大理白族自治州, 云南省, 671009, 中国',
+        lat: 25.9183,
+        lng: 100.1914
+      })
+    );
   });
 
   it('handles search not found gracefully', async () => {
@@ -172,13 +176,90 @@ describe('MapView Search on Map', () => {
 
     fireEvent.click(screen.getByText('双廊古镇, 大理市, 云南省, 中国'));
 
-    expect(handleSearchResultSelect).toHaveBeenCalledWith({
-      name: '双廊古镇',
-      address: '双廊古镇, 大理市, 云南省, 中国',
-      lat: 25.915,
-      lng: 100.1927
-    });
+    expect(handleSearchResultSelect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: '双廊古镇',
+        address: '双廊古镇, 大理市, 云南省, 中国',
+        lat: 25.915,
+        lng: 100.1927
+      })
+    );
 
     vi.unstubAllEnvs();
+  });
+
+  it('fetches and converts GCJ-02 results from Amap (Apify) provider', async () => {
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          place_id: 'apify-0-25.7072-100.2808',
+          name: '理想邦',
+          display_name: '理想邦, 大理市海东镇',
+          lat: 25.7072,
+          lon: 100.2808
+        }
+      ]
+    });
+
+    const handleSearchResultSelect = vi.fn();
+    render(<MapView locations={[]} onSearchResultSelect={handleSearchResultSelect} />);
+
+    fireEvent.change(screen.getByLabelText('Search provider'), { target: { value: 'apify' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search map/i), { target: { value: '理想邦' } });
+    fireEvent.click(screen.getByTitle('Search destination'));
+
+    await waitFor(() => {
+      expect(screen.getByText('理想邦, 大理市海东镇')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('理想邦, 大理市海东镇'));
+
+    expect(handleSearchResultSelect).toHaveBeenCalledTimes(1);
+    const selected = handleSearchResultSelect.mock.calls[0][0];
+    expect(selected.name).toBe('理想邦');
+    // Converted from GCJ-02 to WGS-84
+    expect(selected.lat).not.toBe(25.7072);
+    expect(selected.lng).not.toBe(100.2808);
+  });
+
+  it('fetches and converts grounded results from Smart (AI + Grounded) provider', async () => {
+    window.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        provider: 'amap',
+        needsGcj02: true,
+        extracted: { raw_mention: '理想邦', city: '大理', is_china: true },
+        results: [
+          {
+            place_id: 'apify-0-25.7072-100.2808',
+            name: '理想邦',
+            display_name: '理想邦, 大理市海东镇',
+            lat: 25.7072,
+            lon: 100.2808
+          }
+        ]
+      })
+    });
+
+    const handleSearchResultSelect = vi.fn();
+    render(<MapView locations={[]} onSearchResultSelect={handleSearchResultSelect} />);
+
+    fireEvent.change(screen.getByLabelText('Search provider'), { target: { value: 'smart' } });
+    fireEvent.change(screen.getByPlaceholderText(/Search map/i), {
+      target: { value: 'Building 9, Lixiangbang, Haidong, Dali' }
+    });
+    fireEvent.click(screen.getByTitle('Search destination'));
+
+    await waitFor(() => {
+      expect(screen.getByText('理想邦, 大理市海东镇')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText('理想邦, 大理市海东镇'));
+
+    expect(handleSearchResultSelect).toHaveBeenCalledTimes(1);
+    const selected = handleSearchResultSelect.mock.calls[0][0];
+    expect(selected.name).toBe('理想邦');
+    expect(selected.lat).not.toBe(25.7072);
   });
 });

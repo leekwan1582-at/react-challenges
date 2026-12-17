@@ -1,0 +1,6 @@
+USE travel_planner;
+ALTER TABLE locations
+  ADD COLUMN gcj02_lat DECIMAL(9, 6) NULL AFTER lng,
+  ADD COLUMN gcj02_lng DECIMAL(9, 6) NULL AFTER gcj02_lat,
+  ADD COLUMN bd09_lat DECIMAL(9, 6) NULL AFTER gcj02_lng,
+  ADD COLUMN bd09_lng DECIMAL(9, 6) NULL AFTER bd09_lat;

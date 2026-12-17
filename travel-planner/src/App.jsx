@@ -3,6 +3,7 @@ import "bootstrap/dist/css/bootstrap.min.css"
 import Map from "./Map"
 import LocationList from "./LocationList"
 import { api } from "./api/client"
+import { downloadTripReport } from "./utils/tripReport"
 import "./App.css"
 
 const STORAGE_KEY = "travel_planner_locations"
@@ -39,6 +40,7 @@ export default function App() {
 
   // Trip modal state: null | { mode: 'create' | 'edit', title: string, description: string }
   const [tripModal, setTripModal] = useState(null)
+  const [showReportMenu, setShowReportMenu] = useState(false)
 
   // Load trips from MariaDB backend if available
   const loadTrips = useCallback(async () => {
@@ -231,7 +233,11 @@ export default function App() {
     setSelectedCoords({ lat: result.lat, lng: result.lng })
     setSearchPrefill({
       name: result.name,
-      address: result.address
+      address: result.address,
+      gcj02_lat: result.gcj02_lat ?? '',
+      gcj02_lng: result.gcj02_lng ?? '',
+      bd09_lat: result.bd09_lat ?? '',
+      bd09_lng: result.bd09_lng ?? ''
     })
   }
 
@@ -240,8 +246,8 @@ export default function App() {
   }
 
   return (
-    <div className="container py-4">
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div className="container-fluid px-3 py-2 vh-100 d-flex flex-column">
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-2">
         <h1 className="mb-0">Travel Planner</h1>
 
         {useBackend && (
@@ -294,14 +300,66 @@ export default function App() {
                 >
                   <i className="fas fa-trash me-1"></i>Delete Trip
                 </button>
+                <div className="btn-group position-relative">
+                  <button
+                    type="button"
+                    className="btn btn-outline-success btn-sm dropdown-toggle"
+                    onClick={() => setShowReportMenu((prev) => !prev)}
+                  >
+                    <i className="fas fa-file-download me-1"></i>Report
+                  </button>
+                  {showReportMenu && (
+                    <ul
+                      className="dropdown-menu show"
+                      style={{ position: 'absolute', top: '100%', right: 0, zIndex: 1050 }}
+                    >
+                      <li>
+                        <button
+                          type="button"
+                          className="dropdown-item"
+                          onClick={() => {
+                            setShowReportMenu(false)
+                            downloadTripReport(activeTrip, locations, 'html')
+                          }}
+                        >
+                          HTML (.html)
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          type="button"
+                          className="dropdown-item"
+                          onClick={() => {
+                            setShowReportMenu(false)
+                            downloadTripReport(activeTrip, locations, 'docx')
+                          }}
+                        >
+                          Word (.docx)
+                        </button>
+                      </li>
+                      <li>
+                        <button
+                          type="button"
+                          className="dropdown-item"
+                          onClick={() => {
+                            setShowReportMenu(false)
+                            downloadTripReport(activeTrip, locations, 'md')
+                          }}
+                        >
+                          Markdown (.md)
+                        </button>
+                      </li>
+                    </ul>
+                  )}
+                </div>
               </>
             )}
           </div>
         )}
       </div>
 
-      <div className="row g-4">
-        <div className="col-lg-8">
+      <div className="row g-3 flex-grow-1 overflow-hidden">
+        <div className="col-lg-8 h-100">
           <div className="map-container">
             <Map
               locations={locations}
@@ -309,10 +367,11 @@ export default function App() {
               selectedCoords={selectedCoords}
               activeLocation={activeLocation}
               onSearchResultSelect={handleSearchResultSelect}
+              onMarkerClick={handleSelectLocation}
             />
           </div>
         </div>
-        <div className="col-lg-4">
+        <div className="col-lg-4 h-100">
           <LocationList
             locations={locations}
             activeLocation={activeLocation}

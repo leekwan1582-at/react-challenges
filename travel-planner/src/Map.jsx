@@ -21,7 +21,8 @@ export default function MapView({
   onMapClick,
   selectedCoords = null,
   activeLocation = null,
-  onSearchResultSelect
+  onSearchResultSelect,
+  onMarkerClick
 }) {
   const mapRef = useRef(null);
   const mapInstance = useRef(null);
@@ -29,9 +30,11 @@ export default function MapView({
   const markersByIdRef = useRef(new window.Map());
   const selectedMarkerRef = useRef(null);
   const onMapClickRef = useRef(onMapClick);
+  const onMarkerClickRef = useRef(onMarkerClick);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
+  const [apifyCity, setApifyCity] = useState("");
   const [searchProvider, setSearchProvider] = useState("nominatim");
   const [convertGcj02, setConvertGcj02] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
@@ -40,10 +43,14 @@ export default function MapView({
   const [showDropdown, setShowDropdown] = useState(false);
   const searchContainerRef = useRef(null);
 
-  // Keep latest callback ref to prevent unnecessary map reinitialization
+  // Keep latest callback refs to prevent unnecessary map reinitialization
   useEffect(() => {
     onMapClickRef.current = onMapClick;
   }, [onMapClick]);
+
+  useEffect(() => {
+    onMarkerClickRef.current = onMarkerClick;
+  }, [onMarkerClick]);
 
   // Close search dropdown on click outside
   useEffect(() => {
@@ -136,6 +143,62 @@ export default function MapView({
       .filter(Boolean);
   };
 
+  // Helper to fetch results from Apify Amap Places Scraper (via backend proxy)
+  const fetchApifySearch = async (queryText) => {
+    const response = await fetch("/api/search/apify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: queryText, city: apifyCity.trim() || undefined })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.error || `Apify search failed (${response.status})`);
+    }
+    if (!Array.isArray(data)) return [];
+
+    // Amap returns GCJ-02 coordinates; convert to WGS-84 for OpenStreetMap tiles
+    return data.map((item) => {
+      const converted = gcj02ToWgs84(Number(item.lat), Number(item.lon));
+      return {
+        ...item,
+        lat: converted.lat.toFixed(6),
+        lon: converted.lng.toFixed(6)
+      };
+    });
+  };
+
+  // Helper to fetch results from Smart Search (AI extraction + Grounded geocoding)
+  const fetchSmartSearch = async (queryText) => {
+    const response = await fetch("/api/search/smart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: queryText })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data?.error || `Smart search failed (${response.status})`);
+    }
+
+    if (data?.extracted?.city) {
+      setApifyCity(data.extracted.city);
+    }
+
+    const results = Array.isArray(data?.results) ? data.results : [];
+    if (data?.needsGcj02) {
+      return results.map((item) => {
+        const converted = gcj02ToWgs84(Number(item.lat), Number(item.lon));
+        return {
+          ...item,
+          lat: converted.lat.toFixed(6),
+          lon: converted.lng.toFixed(6)
+        };
+      });
+    }
+    return results;
+  };
+
   // Search handler dispatching to selected provider
   const handleSearch = async (e) => {
     if (e) e.preventDefault();
@@ -151,6 +214,10 @@ export default function MapView({
 
       if (searchProvider === "gemini") {
         results = await fetchGeminiSearch(query);
+      } else if (searchProvider === "apify") {
+        results = await fetchApifySearch(query);
+      } else if (searchProvider === "smart") {
+        results = await fetchSmartSearch(query);
       } else {
         // 1. Direct query
         results = await fetchNominatim(query);
@@ -221,7 +288,11 @@ export default function MapView({
         name,
         address,
         lat,
-        lng
+        lng,
+        gcj02_lat: result.gcj02_lat ?? null,
+        gcj02_lng: result.gcj02_lng ?? null,
+        bd09_lat: result.bd09_lat ?? null,
+        bd09_lng: result.bd09_lng ?? null
       });
     } else if (onMapClickRef.current) {
       onMapClickRef.current({ lat, lng });
@@ -316,6 +387,12 @@ export default function MapView({
           .addTo(markersLayerRef.current)
           .bindPopup(popupContent);
 
+        marker.on('click', () => {
+          if (onMarkerClickRef.current) {
+            onMarkerClickRef.current(location);
+          }
+        });
+
         markersByIdRef.current.set(location.id, marker);
       }
     });
@@ -397,6 +474,8 @@ export default function MapView({
           >
             <option value="nominatim">OSM (Nominatim)</option>
             <option value="gemini">Gemini + Search</option>
+            <option value="apify">Amap (Apify)</option>
+            <option value="smart">Smart (AI + Grounded)</option>
           </select>
           <input 
             type="text"
@@ -419,6 +498,19 @@ export default function MapView({
             )}
           </button>
         </form>
+
+        {searchProvider === "apify" && (
+          <div className="mt-1">
+            <input
+              type="text"
+              className="form-control form-control-sm bg-white shadow-sm"
+              placeholder="City for Amap (e.g. 大理, 昆明, 北京)..."
+              value={apifyCity}
+              onChange={(e) => setApifyCity(e.target.value)}
+              aria-label="Amap city"
+            />
+          </div>
+        )}
 
         {searchProvider === "gemini" && (
           <div className="form-check form-check-inline bg-white bg-opacity-75 px-2 py-1 rounded mt-1 shadow-sm small">
@@ -524,5 +616,6 @@ MapView.propTypes = {
     lat: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     lng: PropTypes.oneOfType([PropTypes.string, PropTypes.number])
   }),
-  onSearchResultSelect: PropTypes.func
+  onSearchResultSelect: PropTypes.func,
+  onMarkerClick: PropTypes.func
 };

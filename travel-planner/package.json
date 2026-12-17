@@ -8,14 +8,17 @@
     "client": "vite",
     "server": "node server/index.js",
     "seed": "node server/seed.js",
+    "patch:locations": "node server/patch_locations.js",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
+    "apify-client": "^3.0.0",
     "bootstrap": "^5.3.7",
     "cors": "^2.8.6",
+    "docx": "^9.17.0",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "leaflet": "^1.9.4",
