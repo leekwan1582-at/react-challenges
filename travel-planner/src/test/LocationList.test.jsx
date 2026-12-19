@@ -46,7 +46,7 @@ describe('LocationList Component', () => {
     render(<LocationList locations={sampleLocations} onAddLocation={handleAdd} />);
 
     fireEvent.change(screen.getByPlaceholderText('Enter location name'), { target: { value: 'Sentosa' } });
-    fireEvent.change(screen.getByPlaceholderText('Enter address or description'), { target: { value: 'Resort Island' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter address'), { target: { value: 'Resort Island' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 1\.3521/), { target: { value: '1.25' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 103\.8198/), { target: { value: '103.82' } });
 

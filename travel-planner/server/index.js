@@ -36,6 +36,7 @@ function formatLocationRow(row) {
   }
   return {
     ...row,
+    description: row.description || '',
     visit_date: visitDate,
     lat: row.lat !== null && row.lat !== undefined ? String(row.lat) : '',
     lng: row.lng !== null && row.lng !== undefined ? String(row.lng) : '',
@@ -123,6 +124,7 @@ app.post('/api/trips/:tripId/locations', async (req, res) => {
     const {
       name,
       address = '',
+      description = '',
       lat = null,
       lng = null,
       gcj02_lat = null,
@@ -155,8 +157,8 @@ app.post('/api/trips/:tripId/locations', async (req, res) => {
     const dateVal = visit_date && visit_date.trim() ? visit_date.trim() : null;
 
     const [result] = await pool.query(
-      'INSERT INTO locations (trip_id, name, address, lat, lng, gcj02_lat, gcj02_lng, bd09_lat, bd09_lng, visit_date, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [tripId, name.trim(), address.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, orderVal]
+      'INSERT INTO locations (trip_id, name, address, description, lat, lng, gcj02_lat, gcj02_lng, bd09_lat, bd09_lng, visit_date, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [tripId, name.trim(), address.trim(), description.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, orderVal]
     );
     const [rows] = await pool.query('SELECT * FROM locations WHERE id = ?', [result.insertId]);
     res.status(201).json(formatLocationRow(rows[0]));
@@ -171,6 +173,7 @@ app.put('/api/locations/:id', async (req, res) => {
     const {
       name,
       address = '',
+      description = '',
       lat = null,
       lng = null,
       gcj02_lat = null,
@@ -195,13 +198,13 @@ app.put('/api/locations/:id', async (req, res) => {
 
     if (sort_order !== undefined && sort_order !== null) {
       await pool.query(
-        'UPDATE locations SET name = ?, address = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ?, sort_order = ? WHERE id = ?',
-        [name.trim(), address.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, sort_order, id]
+        'UPDATE locations SET name = ?, address = ?, description = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ?, sort_order = ? WHERE id = ?',
+        [name.trim(), address.trim(), description.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, sort_order, id]
       );
     } else {
       await pool.query(
-        'UPDATE locations SET name = ?, address = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ? WHERE id = ?',
-        [name.trim(), address.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, id]
+        'UPDATE locations SET name = ?, address = ?, description = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ? WHERE id = ?',
+        [name.trim(), address.trim(), description.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, id]
       );
     }
 

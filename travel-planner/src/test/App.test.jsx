@@ -19,7 +19,7 @@ describe('App Integration', () => {
     render(<App />);
 
     fireEvent.change(screen.getByPlaceholderText('Enter location name'), { target: { value: 'Jurong Bird Park' } });
-    fireEvent.change(screen.getByPlaceholderText('Enter address or description'), { target: { value: 'Jurong West' } });
+    fireEvent.change(screen.getByPlaceholderText('Enter address'), { target: { value: 'Jurong West' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 1\.3521/), { target: { value: '1.318' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 103\.8198/), { target: { value: '103.706' } });
 

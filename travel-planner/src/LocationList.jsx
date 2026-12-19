@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
 
 const initialFormState = {
   name: '',
   address: '',
+  description: '',
   visit_date: '',
   lat: '',
   lng: '',
@@ -31,6 +32,7 @@ export default function LocationList({
   const [locationToDelete, setLocationToDelete] = useState(null);
   const [groupByDate, setGroupByDate] = useState(true);
   const [collapsedGroups, setCollapsedGroups] = useState({});
+  const nameInputRef = useRef(null);
 
   // Update form coordinates when map is clicked
   useEffect(() => {
@@ -78,7 +80,8 @@ export default function LocationList({
     setErrors({});
     setFormData({
       name: location.name || '',
-      address: location.address || location.description || '',
+      address: location.address || '',
+      description: location.description || '',
       visit_date: location.visit_date || '',
       lat: location.lat?.toString() || '',
       lng: location.lng?.toString() || '',
@@ -90,6 +93,7 @@ export default function LocationList({
     if (onSelectLocation) {
       onSelectLocation(location);
     }
+    nameInputRef.current?.focus();
   };
 
   const handleCancelEdit = () => {
@@ -147,6 +151,7 @@ export default function LocationList({
     const payload = {
       name: formData.name.trim(),
       address: formData.address.trim(),
+      ...(formData.description.trim() ? { description: formData.description.trim() } : {}),
       visit_date: formData.visit_date || null,
       lat: formData.lat.trim(),
       lng: formData.lng.trim(),
@@ -202,6 +207,7 @@ export default function LocationList({
     if (onSelectLocation) {
       onSelectLocation(location);
     }
+    nameInputRef.current?.focus();
   };
 
   const isEditing = editingId !== null;
@@ -363,6 +369,7 @@ export default function LocationList({
         <div className="mb-3">
           <label className="form-label mb-1">Name</label>
           <input 
+            ref={nameInputRef}
             type="text" 
             name="name"
             value={formData.name}
@@ -374,14 +381,26 @@ export default function LocationList({
         </div>
         
         <div className="mb-3">
-          <label className="form-label mb-1">Address / Description</label>
+          <label className="form-label mb-1">Address</label>
           <input 
             type="text" 
             name="address"
             value={formData.address}
             onChange={handleChange}
             className="form-control" 
-            placeholder="Enter address or description"
+            placeholder="Enter address"
+          />
+        </div>
+
+        <div className="mb-3">
+          <label className="form-label mb-1">Description</label>
+          <textarea
+            name="description"
+            value={formData.description}
+            onChange={handleChange}
+            className="form-control"
+            rows="2"
+            placeholder="Enter description or notes"
           />
         </div>
 

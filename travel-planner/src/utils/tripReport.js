@@ -78,6 +78,7 @@ function generateMarkdown(tripTitle, tripDesc, locations) {
       const baiduUrl = buildBaiduMapUrl(loc);
       lines.push(`### ${idx + 1}. ${loc.name}`);
       if (loc.address) lines.push(`- **Address:** ${loc.address}`);
+      if (loc.description) lines.push(`- **Description:** ${loc.description}`);
       if (loc.lat && loc.lng) lines.push(`- **WGS-84:** ${loc.lat}, ${loc.lng}`);
       if (loc.gcj02_lat && loc.gcj02_lng) lines.push(`- **GCJ-02:** ${loc.gcj02_lat}, ${loc.gcj02_lng}`);
       if (loc.bd09_lat && loc.bd09_lng) lines.push(`- **BD-09:** ${loc.bd09_lat}, ${loc.bd09_lng}`);
@@ -104,7 +105,11 @@ function generateHtml(tripTitle, tripDesc, locations) {
           <td>${loc.gcj02_lat && loc.gcj02_lng ? `${escapeHtml(loc.gcj02_lat)}, ${escapeHtml(loc.gcj02_lng)}` : '-'}</td>
           <td>${loc.bd09_lat && loc.bd09_lng ? `${escapeHtml(loc.bd09_lat)}, ${escapeHtml(loc.bd09_lng)}` : '-'}</td>
           <td>${baiduUrl ? `<a href="${escapeHtml(baiduUrl)}" target="_blank" rel="noopener">Baidu Map</a>` : '-'}</td>
-        </tr>`;
+        </tr>${
+            loc.description
+              ? `\n        <tr><td></td><td colspan="5">${escapeHtml(loc.description)}</td></tr>`
+              : ''
+          }`;
         })
         .join('\n');
 
@@ -191,6 +196,9 @@ async function generateDocx(tripTitle, tripDesc, locations) {
       );
       if (loc.address) {
         children.push(new Paragraph({ text: `Address: ${loc.address}` }));
+      }
+      if (loc.description) {
+        children.push(new Paragraph({ text: `Description: ${loc.description}` }));
       }
       if (loc.lat && loc.lng) {
         children.push(new Paragraph({ text: `WGS-84: ${loc.lat}, ${loc.lng}` }));
