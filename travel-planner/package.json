@@ -9,6 +9,7 @@
     "server": "node server/index.js",
     "seed": "node server/seed.js",
     "patch:locations": "node server/patch_locations.js",
+    "patch:region": "node server/patch_region.js",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
@@ -43,5 +44,8 @@
     "jsdom": "^31.0.1",
     "vite": "^6.3.5",
     "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.25.5": true
   }
 }

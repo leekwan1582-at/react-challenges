@@ -14,6 +14,18 @@ export function buildBaiduMapUrl(loc) {
   return `https://api.map.baidu.com/marker?location=${loc.bd09_lat},${loc.bd09_lng}&title=${title}&content=${content}&output=html&src=webapp.travel-planner`;
 }
 
+export function buildBaiduPlaceUrl(query, region = '') {
+  if (!query) return null;
+  const base = 'http://api.map.baidu.com/place/search';
+  const params = new URLSearchParams({
+    query,
+    region: region || '',
+    output: 'html',
+    src: 'webapp.baidu.openAPIdemo'
+  });
+  return `${base}?${params.toString()}`;
+}
+
 function escapeHtml(str = '') {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -76,6 +88,7 @@ function generateMarkdown(tripTitle, tripDesc, locations) {
     lines.push(`## ${group.date}`, '');
     group.items.forEach((loc, idx) => {
       const baiduUrl = buildBaiduMapUrl(loc);
+      const baiduPlaceUrl = buildBaiduPlaceUrl(loc.name || loc.address, loc.region || '');
       lines.push(`### ${idx + 1}. ${loc.name}`);
       if (loc.address) lines.push(`- **Address:** ${loc.address}`);
       if (loc.description) lines.push(`- **Description:** ${loc.description}`);
@@ -83,6 +96,7 @@ function generateMarkdown(tripTitle, tripDesc, locations) {
       if (loc.gcj02_lat && loc.gcj02_lng) lines.push(`- **GCJ-02:** ${loc.gcj02_lat}, ${loc.gcj02_lng}`);
       if (loc.bd09_lat && loc.bd09_lng) lines.push(`- **BD-09:** ${loc.bd09_lat}, ${loc.bd09_lng}`);
       if (baiduUrl) lines.push(`- **Baidu Map:** [Open in Baidu Map](${baiduUrl})`);
+      if (baiduPlaceUrl) lines.push(`- **Baidu Search:** [Search in Baidu Map](${baiduPlaceUrl})`);
       lines.push('');
     });
   });
@@ -97,6 +111,7 @@ function generateHtml(tripTitle, tripDesc, locations) {
       const rows = group.items
         .map((loc, idx) => {
           const baiduUrl = buildBaiduMapUrl(loc);
+          const baiduPlaceUrl = buildBaiduPlaceUrl(loc.name || loc.address, loc.region || '');
           return `
         <tr>
           <td>${idx + 1}</td>
@@ -105,9 +120,10 @@ function generateHtml(tripTitle, tripDesc, locations) {
           <td>${loc.gcj02_lat && loc.gcj02_lng ? `${escapeHtml(loc.gcj02_lat)}, ${escapeHtml(loc.gcj02_lng)}` : '-'}</td>
           <td>${loc.bd09_lat && loc.bd09_lng ? `${escapeHtml(loc.bd09_lat)}, ${escapeHtml(loc.bd09_lng)}` : '-'}</td>
           <td>${baiduUrl ? `<a href="${escapeHtml(baiduUrl)}" target="_blank" rel="noopener">Baidu Map</a>` : '-'}</td>
+          <td>${baiduPlaceUrl ? `<a href="${escapeHtml(baiduPlaceUrl)}" target="_blank" rel="noopener">Baidu Search</a>` : '-'}</td>
         </tr>${
             loc.description
-              ? `\n        <tr><td></td><td colspan="5">${escapeHtml(loc.description)}</td></tr>`
+              ? `\n        <tr><td></td><td colspan="6">${escapeHtml(loc.description)}</td></tr>`
               : ''
           }`;
         })
@@ -124,6 +140,7 @@ function generateHtml(tripTitle, tripDesc, locations) {
         <th>GCJ-02</th>
         <th>BD-09</th>
         <th>Baidu Map</th>
+        <th>Baidu Search</th>
       </tr>
     </thead>
     <tbody>
@@ -188,6 +205,7 @@ async function generateDocx(tripTitle, tripDesc, locations) {
 
     group.items.forEach((loc, idx) => {
       const baiduUrl = buildBaiduMapUrl(loc);
+      const baiduPlaceUrl = buildBaiduPlaceUrl(loc.name || loc.address, loc.region || '');
       children.push(
         new Paragraph({
           text: `${idx + 1}. ${loc.name}`,
@@ -217,6 +235,19 @@ async function generateDocx(tripTitle, tripDesc, locations) {
               new ExternalHyperlink({
                 link: baiduUrl,
                 children: [new TextRun({ text: 'Open in Baidu Map', style: 'Hyperlink' })]
+              })
+            ]
+          })
+        );
+      }
+      if (baiduPlaceUrl) {
+        children.push(
+          new Paragraph({
+            children: [
+              new TextRun({ text: 'Baidu Search: ' }),
+              new ExternalHyperlink({
+                link: baiduPlaceUrl,
+                children: [new TextRun({ text: 'Search in Baidu Map', style: 'Hyperlink' })]
               })
             ]
           })
