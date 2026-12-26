@@ -16,6 +16,8 @@ async function request(url, options = {}) {
 }
 
 export const api = {
+  getRegions: () => request('/api/regions'),
+  getCategories: () => request('/api/categories'),
   getTrips: () => request('/api/trips'),
   createTrip: (payload) =>
     request('/api/trips', {
@@ -54,6 +56,29 @@ export const api = {
     }),
   deleteLocation: (id) =>
     request(`/api/locations/${id}`, {
+      method: 'DELETE'
+    }),
+  getBookings: (tripId) => request(`/api/trips/${tripId}/bookings`),
+  createBooking: (tripId, payload) =>
+    request(`/api/trips/${tripId}/bookings`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload)
+    }),
+  updateBooking: (id, payload) =>
+    request(`/api/bookings/${id}`, {
+      method: 'PUT',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(payload)
+    }),
+  reorderBookings: (tripId, orderedIds) =>
+    request(`/api/trips/${tripId}/bookings/reorder`, {
+      method: 'PUT',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ orderedIds })
+    }),
+  deleteBooking: (id) =>
+    request(`/api/bookings/${id}`, {
       method: 'DELETE'
     })
 };

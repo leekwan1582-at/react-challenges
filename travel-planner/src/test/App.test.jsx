@@ -18,6 +18,7 @@ describe('App Integration', () => {
   it('persists added destination to localStorage', () => {
     render(<App />);
 
+    fireEvent.click(screen.getByRole('button', { name: /Insert/i }));
     fireEvent.change(screen.getByPlaceholderText('Enter location name'), { target: { value: 'Jurong Bird Park' } });
     fireEvent.change(screen.getByPlaceholderText('Enter address'), { target: { value: 'Jurong West' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 1\.3521/), { target: { value: '1.318' } });

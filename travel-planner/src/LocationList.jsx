@@ -1,11 +1,18 @@
 import { useState, useEffect, useRef } from 'react';
 import PropTypes from 'prop-types';
+import { buildBaiduMapUrl, buildBaiduPlaceUrl } from './utils/tripReport';
 
 const initialFormState = {
   name: '',
   address: '',
   description: '',
+  region_id: '',
+  category_id: '',
   visit_date: '',
+  start_time: '',
+  end_time: '',
+  priority: 'P2',
+  booking_status: 'not_booked',
   lat: '',
   lng: '',
   gcj02_lat: '',
@@ -14,8 +21,35 @@ const initialFormState = {
   bd09_lng: ''
 };
 
+const PRIORITY_OPTIONS = [
+  { value: 'P1', label: 'P1 - Must', badgeClass: 'bg-danger' },
+  { value: 'P2', label: 'P2 - Recommended', badgeClass: 'bg-primary' },
+  { value: 'P3', label: 'P3 - Optional', badgeClass: 'bg-secondary' },
+  { value: 'P4', label: 'P4 - Backup', badgeClass: 'bg-dark' }
+];
+
+const BOOKING_STATUS_OPTIONS = [
+  { value: 'confirmed', label: 'Confirmed', badgeClass: 'bg-success' },
+  { value: 'pending', label: 'Pending', badgeClass: 'bg-warning text-dark' },
+  { value: 'not_booked', label: 'Not Booked', badgeClass: 'bg-danger' },
+  { value: 'optional', label: 'Optional', badgeClass: 'bg-info text-dark' },
+  { value: 'cancelled', label: 'Cancelled', badgeClass: 'bg-secondary' }
+];
+
+const PRIORITY_MAP = Object.fromEntries(PRIORITY_OPTIONS.map((o) => [o.value, o]));
+const BOOKING_STATUS_MAP = Object.fromEntries(BOOKING_STATUS_OPTIONS.map((o) => [o.value, o]));
+
+function formatTimeRange(startTime, endTime) {
+  const start = startTime ? String(startTime).slice(0, 5) : '';
+  const end = endTime ? String(endTime).slice(0, 5) : '';
+  if (start && end) return `${start}–${end}`;
+  return start || end || '';
+}
+
 export default function LocationList({
   locations = [],
+  regions = [],
+  categories = [],
   activeLocation = null,
   onSelectLocation,
   onAddLocation,
@@ -30,6 +64,8 @@ export default function LocationList({
   const [editingId, setEditingId] = useState(null);
   const [errors, setErrors] = useState({});
   const [locationToDelete, setLocationToDelete] = useState(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isViewOnly, setIsViewOnly] = useState(false);
   const [groupByDate, setGroupByDate] = useState(true);
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const nameInputRef = useRef(null);
@@ -43,6 +79,7 @@ export default function LocationList({
         lng: selectedCoords.lng?.toString() ?? ''
       }));
       setErrors((prev) => ({ ...prev, lat: '', lng: '' }));
+      setIsFormOpen(true);
     }
   }, [selectedCoords]);
 
@@ -59,6 +96,7 @@ export default function LocationList({
         bd09_lng: searchPrefill.bd09_lng?.toString() ?? prev.bd09_lng
       }));
       setErrors((prev) => ({ ...prev, name: '' }));
+      setIsFormOpen(true);
     }
   }, [searchPrefill]);
 
@@ -74,15 +112,22 @@ export default function LocationList({
     }
   };
 
-  const handleEditClick = (e, location) => {
+  const handleViewClick = (e, location) => {
     e.stopPropagation();
     setEditingId(location.id);
+    setIsViewOnly(true);
     setErrors({});
     setFormData({
       name: location.name || '',
       address: location.address || '',
       description: location.description || '',
+      region_id: location.region_id?.toString() || '',
+      category_id: location.category_id?.toString() || '',
       visit_date: location.visit_date || '',
+      start_time: location.start_time ? String(location.start_time).slice(0, 5) : '',
+      end_time: location.end_time ? String(location.end_time).slice(0, 5) : '',
+      priority: location.priority || 'P2',
+      booking_status: location.booking_status || 'not_booked',
       lat: location.lat?.toString() || '',
       lng: location.lng?.toString() || '',
       gcj02_lat: location.gcj02_lat?.toString() || '',
@@ -93,13 +138,57 @@ export default function LocationList({
     if (onSelectLocation) {
       onSelectLocation(location);
     }
-    nameInputRef.current?.focus();
+    setIsFormOpen(true);
+  };
+
+  const handleEditClick = (e, location) => {
+    e.stopPropagation();
+    setEditingId(location.id);
+    setIsViewOnly(false);
+    setErrors({});
+    setFormData({
+      name: location.name || '',
+      address: location.address || '',
+      description: location.description || '',
+      region_id: location.region_id?.toString() || '',
+      category_id: location.category_id?.toString() || '',
+      visit_date: location.visit_date || '',
+      start_time: location.start_time ? String(location.start_time).slice(0, 5) : '',
+      end_time: location.end_time ? String(location.end_time).slice(0, 5) : '',
+      priority: location.priority || 'P2',
+      booking_status: location.booking_status || 'not_booked',
+      lat: location.lat?.toString() || '',
+      lng: location.lng?.toString() || '',
+      gcj02_lat: location.gcj02_lat?.toString() || '',
+      gcj02_lng: location.gcj02_lng?.toString() || '',
+      bd09_lat: location.bd09_lat?.toString() || '',
+      bd09_lng: location.bd09_lng?.toString() || ''
+    });
+    if (onSelectLocation) {
+      onSelectLocation(location);
+    }
+    setIsFormOpen(true);
+    setTimeout(() => nameInputRef.current?.focus(), 0);
+  };
+
+  const handleOpenInsert = () => {
+    setEditingId(null);
+    setIsViewOnly(false);
+    setErrors({});
+    setFormData(initialFormState);
+    if (onClearSelectedCoords) {
+      onClearSelectedCoords();
+    }
+    setIsFormOpen(true);
+    setTimeout(() => nameInputRef.current?.focus(), 0);
   };
 
   const handleCancelEdit = () => {
     setEditingId(null);
+    setIsViewOnly(false);
     setErrors({});
     setFormData(initialFormState);
+    setIsFormOpen(false);
     if (onClearSelectedCoords) {
       onClearSelectedCoords();
     }
@@ -148,11 +237,29 @@ export default function LocationList({
       return;
     }
 
+    const editingLocation = editingId !== null ? locations.find((l) => l.id === editingId) : null;
+
     const payload = {
       name: formData.name.trim(),
       address: formData.address.trim(),
       ...(formData.description.trim() ? { description: formData.description.trim() } : {}),
+      ...(formData.region_id ? { region_id: Number(formData.region_id) } : {}),
+      ...(formData.category_id ? { category_id: Number(formData.category_id) } : {}),
       visit_date: formData.visit_date || null,
+      ...(formData.start_time || editingLocation?.start_time
+        ? { start_time: formData.start_time || null }
+        : {}),
+      ...(formData.end_time || editingLocation?.end_time
+        ? { end_time: formData.end_time || null }
+        : {}),
+      ...((formData.priority && formData.priority !== 'P2') ||
+      (editingLocation?.priority && editingLocation.priority !== 'P2')
+        ? { priority: formData.priority }
+        : {}),
+      ...((formData.booking_status && formData.booking_status !== 'not_booked') ||
+      (editingLocation?.booking_status && editingLocation.booking_status !== 'not_booked')
+        ? { booking_status: formData.booking_status }
+        : {}),
       lat: formData.lat.trim(),
       lng: formData.lng.trim(),
       ...(formData.gcj02_lat !== '' ? { gcj02_lat: formData.gcj02_lat.trim() } : {}),
@@ -177,6 +284,7 @@ export default function LocationList({
 
     setFormData(initialFormState);
     setErrors({});
+    setIsFormOpen(false);
     if (onClearSelectedCoords) {
       onClearSelectedCoords();
     }
@@ -253,6 +361,12 @@ export default function LocationList({
 
   const renderLocationItem = (location, index) => {
     const isSelected = activeLocation?.id === location.id;
+    const timeRange = formatTimeRange(location.start_time, location.end_time);
+    const priorityInfo = location.priority ? PRIORITY_MAP[location.priority] : null;
+    const statusInfo =
+      location.booking_status && location.booking_status !== 'not_booked'
+        ? BOOKING_STATUS_MAP[location.booking_status]
+        : null;
     return (
       <div
         key={location.id}
@@ -276,11 +390,39 @@ export default function LocationList({
             <i className="fas fa-map-marker-alt me-2 text-danger"></i>
             {location.name}
           </h6>
-          {!groupByDate && location.visit_date && (
-            <span className={`badge ${isSelected ? 'bg-light text-dark' : 'bg-secondary'} me-2 mb-1`}>
-              <i className="fas fa-calendar-alt me-1"></i>
-              {location.visit_date}
-            </span>
+          {((!groupByDate && location.visit_date) || timeRange || priorityInfo || statusInfo) && (
+            <div className="d-flex flex-wrap gap-1 mb-1">
+              {!groupByDate && location.visit_date && (
+                <span className={`badge ${isSelected ? 'bg-light text-dark' : 'bg-secondary'}`}>
+                  <i className="fas fa-calendar-alt me-1"></i>
+                  {location.visit_date}
+                </span>
+              )}
+              {timeRange && (
+                <span className={`badge ${isSelected ? 'bg-light text-dark' : 'bg-info text-dark'}`}>
+                  <i className="fas fa-clock me-1"></i>
+                  {timeRange}
+                </span>
+              )}
+              {priorityInfo && (
+                <span
+                  className={`badge ${
+                    isSelected ? 'bg-light text-dark' : priorityInfo.badgeClass
+                  }`}
+                >
+                  {priorityInfo.value}
+                </span>
+              )}
+              {statusInfo && (
+                <span
+                  className={`badge ${
+                    isSelected ? 'bg-light text-dark' : statusInfo.badgeClass
+                  }`}
+                >
+                  {statusInfo.label}
+                </span>
+              )}
+            </div>
           )}
           {(location.address || location.description) && (
             <small className={`d-block ${isSelected ? 'text-white-50' : 'text-muted'}`}>
@@ -334,6 +476,14 @@ export default function LocationList({
           )}
           <button
             type="button"
+            className={`btn ${isSelected ? 'btn-light' : 'btn-outline-info'}`}
+            title="View Location"
+            onClick={(e) => handleViewClick(e, location)}
+          >
+            <i className="fas fa-eye"></i>
+          </button>
+          <button
+            type="button"
             className={`btn ${editingId === location.id ? 'btn-warning' : isSelected ? 'btn-light' : 'btn-outline-primary'}`}
             title="Edit Location"
             onClick={(e) => handleEditClick(e, location)}
@@ -348,6 +498,35 @@ export default function LocationList({
           >
             <i className="fas fa-trash"></i>
           </button>
+          <button
+            type="button"
+            className={`btn ${isSelected ? 'btn-light' : 'btn-outline-info'}`}
+            title="Open in Baidu Map (BD-09 Coords)"
+            disabled={!location.bd09_lat || !location.bd09_lng}
+            onClick={(e) => {
+              e.stopPropagation();
+              const url = buildBaiduMapUrl(location);
+              if (url) window.open(url, '_blank', 'noopener,noreferrer');
+            }}
+          >
+            <i className="fas fa-map-pin"></i>
+          </button>
+          <button
+            type="button"
+            className={`btn ${isSelected ? 'btn-light' : 'btn-outline-secondary'}`}
+            title="Search Place in Baidu Map"
+            onClick={(e) => {
+              e.stopPropagation();
+              const regionName =
+                location.region_name ||
+                regions.find((r) => String(r.id) === String(location.region_id))?.name ||
+                (location.address?.match(/([\u4e00-\u9fa5]{2,6}(?:市|自治州))/)?.[1] || '');
+              const url = buildBaiduPlaceUrl(location.name, regionName);
+              if (url) window.open(url, '_blank', 'noopener,noreferrer');
+            }}
+          >
+            <i className="fas fa-search-location"></i>
+          </button>
         </div>
       </div>
     );
@@ -355,159 +534,17 @@ export default function LocationList({
 
   return (
     <div className="location-list position-relative">
-      <h3 className="mb-4">My Travel Destinations</h3>
-      
-      {/* Add / Edit Location Section */}
-      <form onSubmit={handleSubmit} className="mb-4 p-3 bg-light rounded" noValidate>
-        <div className="d-flex justify-content-between align-items-center mb-3">
-          <h5 className="mb-0">{isEditing ? 'Edit Location' : 'Add New Location'}</h5>
-          {selectedCoords && !isEditing && (
-            <span className="badge bg-info text-dark">Coords filled from map</span>
-          )}
-        </div>
-        
-        <div className="mb-3">
-          <label className="form-label mb-1">Name</label>
-          <input 
-            ref={nameInputRef}
-            type="text" 
-            name="name"
-            value={formData.name}
-            onChange={handleChange}
-            className={`form-control ${errors.name ? 'is-invalid' : ''}`} 
-            placeholder="Enter location name"
-          />
-          {errors.name && <div className="invalid-feedback">{errors.name}</div>}
-        </div>
-        
-        <div className="mb-3">
-          <label className="form-label mb-1">Address</label>
-          <input 
-            type="text" 
-            name="address"
-            value={formData.address}
-            onChange={handleChange}
-            className="form-control" 
-            placeholder="Enter address"
-          />
-        </div>
-
-        <div className="mb-3">
-          <label className="form-label mb-1">Description</label>
-          <textarea
-            name="description"
-            value={formData.description}
-            onChange={handleChange}
-            className="form-control"
-            rows="2"
-            placeholder="Enter description or notes"
-          />
-        </div>
-
-        <div className="mb-3">
-          <label className="form-label mb-1">Visit Date</label>
-          <input 
-            type="date" 
-            name="visit_date"
-            value={formData.visit_date}
-            onChange={handleChange}
-            className="form-control" 
-          />
-        </div>
-        
-        <div className="row g-2 mb-3">
-          <div className="col">
-            <label className="form-label mb-1">Latitude</label>
-            <input 
-              type="text" 
-              name="lat"
-              value={formData.lat}
-              onChange={handleChange}
-              className={`form-control ${errors.lat ? 'is-invalid' : ''}`} 
-              placeholder="e.g., 1.3521 (-90 to 90)"
-            />
-            {errors.lat && <div className="invalid-feedback">{errors.lat}</div>}
-          </div>
-          <div className="col">
-            <label className="form-label mb-1">Longitude</label>
-            <input 
-              type="text" 
-              name="lng"
-              value={formData.lng}
-              onChange={handleChange}
-              className={`form-control ${errors.lng ? 'is-invalid' : ''}`} 
-              placeholder="e.g., 103.8198 (-180 to 180)"
-            />
-            {errors.lng && <div className="invalid-feedback">{errors.lng}</div>}
-          </div>
-        </div>
-
-        <div className="row g-2 mb-3">
-          <div className="col">
-            <label className="form-label mb-1">GCJ-02 Lat</label>
-            <input
-              type="text"
-              name="gcj02_lat"
-              value={formData.gcj02_lat}
-              onChange={handleChange}
-              className="form-control form-control-sm"
-              placeholder="Optional"
-            />
-          </div>
-          <div className="col">
-            <label className="form-label mb-1">GCJ-02 Lng</label>
-            <input
-              type="text"
-              name="gcj02_lng"
-              value={formData.gcj02_lng}
-              onChange={handleChange}
-              className="form-control form-control-sm"
-              placeholder="Optional"
-            />
-          </div>
-        </div>
-
-        <div className="row g-2 mb-3">
-          <div className="col">
-            <label className="form-label mb-1">BD-09 Lat</label>
-            <input
-              type="text"
-              name="bd09_lat"
-              value={formData.bd09_lat}
-              onChange={handleChange}
-              className="form-control form-control-sm"
-              placeholder="Optional"
-            />
-          </div>
-          <div className="col">
-            <label className="form-label mb-1">BD-09 Lng</label>
-            <input
-              type="text"
-              name="bd09_lng"
-              value={formData.bd09_lng}
-              onChange={handleChange}
-              className="form-control form-control-sm"
-              placeholder="Optional"
-            />
-          </div>
-        </div>
-        
-        <div className="d-flex gap-2">
-          <button type="submit" className={`btn ${isEditing ? 'btn-success' : 'btn-primary'} w-100`}>
-            <i className={`fas ${isEditing ? 'fa-check' : 'fa-plus-circle'} me-2`}></i>
-            {isEditing ? 'Update Location' : 'Add Location'}
-          </button>
-          {isEditing && (
-            <button 
-              type="button" 
-              onClick={handleCancelEdit} 
-              className="btn btn-outline-secondary"
-            >
-              Cancel
-            </button>
-          )}
-        </div>
-      </form>
+      <div className="d-flex justify-content-between align-items-center mb-3">
+        <h3 className="mb-0">My Travel Destinations</h3>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={handleOpenInsert}
+        >
+          <i className="fas fa-plus-circle me-1"></i>
+          Insert
+        </button>
+      </div>
 
       {/* Locations List Controls */}
       {locations.length > 0 && (
@@ -563,6 +600,283 @@ export default function LocationList({
           locations.map((location, index) => renderLocationItem(location, index))
         )}
       </div>
+
+      {/* Add / Edit Location Popup Modal */}
+      {isFormOpen && (
+        <div
+          className="modal fade show d-block"
+          tabIndex="-1"
+          role="dialog"
+          aria-modal="true"
+          style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: 1055 }}
+        >
+          <div className="modal-dialog modal-dialog-centered modal-dialog-scrollable" role="document">
+            <form onSubmit={handleSubmit} className="modal-content shadow border-0" noValidate>
+              <div className="modal-header">
+                <h5 className="modal-title mb-0">
+                  {isViewOnly ? 'View Location' : isEditing ? 'Edit Location' : 'Add New Location'}
+                  {selectedCoords && !isEditing && (
+                    <span className="badge bg-info text-dark ms-2 small">Coords filled from map</span>
+                  )}
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  aria-label="Close"
+                  onClick={handleCancelEdit}
+                ></button>
+              </div>
+              <div className="modal-body">
+                <fieldset disabled={isViewOnly} className="border-0 p-0 m-0">
+                <div className="mb-3">
+                  <label className="form-label mb-1">Name</label>
+                  <input
+                    ref={nameInputRef}
+                    type="text"
+                    name="name"
+                    value={formData.name}
+                    onChange={handleChange}
+                    className={`form-control ${errors.name ? 'is-invalid' : ''}`}
+                    placeholder="Enter location name"
+                  />
+                  {errors.name && <div className="invalid-feedback">{errors.name}</div>}
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label mb-1">Address</label>
+                  <input
+                    type="text"
+                    name="address"
+                    value={formData.address}
+                    onChange={handleChange}
+                    className="form-control"
+                    placeholder="Enter address"
+                  />
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label mb-1">Description</label>
+                  <textarea
+                    name="description"
+                    value={formData.description}
+                    onChange={handleChange}
+                    className="form-control"
+                    rows="2"
+                    placeholder="Enter description or notes"
+                  />
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col">
+                    <label className="form-label mb-1">Region</label>
+                    <select
+                      name="region_id"
+                      value={formData.region_id}
+                      onChange={handleChange}
+                      className="form-select form-select-sm"
+                    >
+                      <option value="">Select Region</option>
+                      {regions.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col">
+                    <label className="form-label mb-1">Category</label>
+                    <select
+                      name="category_id"
+                      value={formData.category_id}
+                      onChange={handleChange}
+                      className="form-select form-select-sm"
+                    >
+                      <option value="">Select Category</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label mb-1">Visit Date</label>
+                  <input
+                    type="date"
+                    name="visit_date"
+                    value={formData.visit_date}
+                    onChange={handleChange}
+                    className="form-control"
+                  />
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col">
+                    <label className="form-label mb-1">Start Time</label>
+                    <input
+                      type="time"
+                      name="start_time"
+                      value={formData.start_time}
+                      onChange={handleChange}
+                      className="form-control form-control-sm"
+                    />
+                  </div>
+                  <div className="col">
+                    <label className="form-label mb-1">End Time</label>
+                    <input
+                      type="time"
+                      name="end_time"
+                      value={formData.end_time}
+                      onChange={handleChange}
+                      className="form-control form-control-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col">
+                    <label className="form-label mb-1">Priority</label>
+                    <select
+                      name="priority"
+                      value={formData.priority}
+                      onChange={handleChange}
+                      className="form-select form-select-sm"
+                    >
+                      {PRIORITY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col">
+                    <label className="form-label mb-1">Booking Status</label>
+                    <select
+                      name="booking_status"
+                      value={formData.booking_status}
+                      onChange={handleChange}
+                      className="form-select form-select-sm"
+                    >
+                      {BOOKING_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col">
+                    <label className="form-label mb-1">Latitude</label>
+                    <input
+                      type="text"
+                      name="lat"
+                      value={formData.lat}
+                      onChange={handleChange}
+                      className={`form-control ${errors.lat ? 'is-invalid' : ''}`}
+                      placeholder="e.g., 1.3521 (-90 to 90)"
+                    />
+                    {errors.lat && <div className="invalid-feedback">{errors.lat}</div>}
+                  </div>
+                  <div className="col">
+                    <label className="form-label mb-1">Longitude</label>
+                    <input
+                      type="text"
+                      name="lng"
+                      value={formData.lng}
+                      onChange={handleChange}
+                      className={`form-control ${errors.lng ? 'is-invalid' : ''}`}
+                      placeholder="e.g., 103.8198 (-180 to 180)"
+                    />
+                    {errors.lng && <div className="invalid-feedback">{errors.lng}</div>}
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-3">
+                  <div className="col">
+                    <label className="form-label mb-1">GCJ-02 Lat</label>
+                    <input
+                      type="text"
+                      name="gcj02_lat"
+                      value={formData.gcj02_lat}
+                      onChange={handleChange}
+                      className="form-control form-control-sm"
+                      placeholder="Optional"
+                    />
+                  </div>
+                  <div className="col">
+                    <label className="form-label mb-1">GCJ-02 Lng</label>
+                    <input
+                      type="text"
+                      name="gcj02_lng"
+                      value={formData.gcj02_lng}
+                      onChange={handleChange}
+                      className="form-control form-control-sm"
+                      placeholder="Optional"
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-2 mb-0">
+                  <div className="col">
+                    <label className="form-label mb-1">BD-09 Lat</label>
+                    <input
+                      type="text"
+                      name="bd09_lat"
+                      value={formData.bd09_lat}
+                      onChange={handleChange}
+                      className="form-control form-control-sm"
+                      placeholder="Optional"
+                    />
+                  </div>
+                  <div className="col">
+                    <label className="form-label mb-1">BD-09 Lng</label>
+                    <input
+                      type="text"
+                      name="bd09_lng"
+                      value={formData.bd09_lng}
+                      onChange={handleChange}
+                      className="form-control form-control-sm"
+                      placeholder="Optional"
+                    />
+                  </div>
+                </div>
+                </fieldset>
+              </div>
+              <div className="modal-footer bg-light">
+                <button
+                  type="button"
+                  onClick={handleCancelEdit}
+                  className="btn btn-outline-secondary"
+                >
+                  {isViewOnly ? 'Close' : 'Cancel'}
+                </button>
+                {isViewOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsViewOnly(false);
+                      setTimeout(() => nameInputRef.current?.focus(), 0);
+                    }}
+                    className="btn btn-primary"
+                  >
+                    <i className="fas fa-edit me-2"></i>
+                    Edit
+                  </button>
+                ) : (
+                  <button type="submit" className={`btn ${isEditing ? 'btn-success' : 'btn-primary'}`}>
+                    <i className={`fas ${isEditing ? 'fa-check' : 'fa-plus-circle'} me-2`}></i>
+                    {isEditing ? 'Update Location' : 'Add Location'}
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Bootstrap Confirmation Modal for Delete */}
       {locationToDelete && (
@@ -638,8 +952,25 @@ LocationList.propTypes = {
       name: PropTypes.string.isRequired,
       address: PropTypes.string,
       description: PropTypes.string,
+      visit_date: PropTypes.string,
+      start_time: PropTypes.string,
+      end_time: PropTypes.string,
+      priority: PropTypes.string,
+      booking_status: PropTypes.string,
       lat: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
       lng: PropTypes.oneOfType([PropTypes.string, PropTypes.number])
+    })
+  ),
+  regions: PropTypes.arrayOf(
+    PropTypes.shape({
+      id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+      name: PropTypes.string.isRequired
+    })
+  ),
+  categories: PropTypes.arrayOf(
+    PropTypes.shape({
+      id: PropTypes.oneOfType([PropTypes.string, PropTypes.number]).isRequired,
+      name: PropTypes.string.isRequired
     })
   ),
   activeLocation: PropTypes.shape({

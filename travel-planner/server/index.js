@@ -23,29 +23,100 @@ const pool = mysql.createPool({
   connectionLimit: 10
 });
 
+function formatDateLocal(val) {
+  if (val instanceof Date) {
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  if (typeof val === 'string' && val) {
+    return val.slice(0, 10);
+  }
+  return null;
+}
+
+function formatTimeShort(val) {
+  if (typeof val === 'string' && val) {
+    return val.slice(0, 5);
+  }
+  return '';
+}
+
 // Format DATE column to local YYYY-MM-DD string (avoid UTC timezone shift)
 function formatLocationRow(row) {
-  let visitDate = null;
-  if (row.visit_date instanceof Date) {
-    const y = row.visit_date.getFullYear();
-    const m = String(row.visit_date.getMonth() + 1).padStart(2, '0');
-    const d = String(row.visit_date.getDate()).padStart(2, '0');
-    visitDate = `${y}-${m}-${d}`;
-  } else if (typeof row.visit_date === 'string' && row.visit_date) {
-    visitDate = row.visit_date.slice(0, 10);
-  }
   return {
     ...row,
     description: row.description || '',
-    visit_date: visitDate,
+    visit_date: formatDateLocal(row.visit_date),
+    start_time: formatTimeShort(row.start_time),
+    end_time: formatTimeShort(row.end_time),
+    priority: row.priority || 'P2',
+    booking_status: row.booking_status || 'not_booked',
     lat: row.lat !== null && row.lat !== undefined ? String(row.lat) : '',
     lng: row.lng !== null && row.lng !== undefined ? String(row.lng) : '',
     gcj02_lat: row.gcj02_lat !== null && row.gcj02_lat !== undefined ? String(row.gcj02_lat) : '',
     gcj02_lng: row.gcj02_lng !== null && row.gcj02_lng !== undefined ? String(row.gcj02_lng) : '',
     bd09_lat: row.bd09_lat !== null && row.bd09_lat !== undefined ? String(row.bd09_lat) : '',
-    bd09_lng: row.bd09_lng !== null && row.bd09_lng !== undefined ? String(row.bd09_lng) : ''
+    bd09_lng: row.bd09_lng !== null && row.bd09_lng !== undefined ? String(row.bd09_lng) : '',
+    region_id: row.region_id ?? '',
+    region_name: row.region_name || '',
+    category_id: row.category_id ?? '',
+    category_name: row.category_name || ''
   };
 }
+
+function formatBookingRow(row) {
+  return {
+    ...row,
+    location_id: row.location_id ?? '',
+    location_name: row.location_name || '',
+    booking_type: row.booking_type || 'other',
+    provider: row.provider || '',
+    reference_no: row.reference_no || '',
+    booking_date: formatDateLocal(row.booking_date),
+    end_date: formatDateLocal(row.end_date),
+    sort_order: row.sort_order ?? 0,
+    cost_cny: row.cost_cny !== null && row.cost_cny !== undefined ? String(row.cost_cny) : '',
+    status: row.status || 'pending',
+    notes: row.notes || ''
+  };
+}
+
+const VALID_PRIORITIES = new Set(['P1', 'P2', 'P3', 'P4']);
+const VALID_BOOKING_STATUSES = new Set(['confirmed', 'pending', 'not_booked', 'optional', 'cancelled']);
+
+const LOCATION_SELECT = `
+  SELECT l.*, r.name AS region_name, c.name AS category_name
+  FROM locations l
+  LEFT JOIN regions r ON l.region_id = r.id
+  LEFT JOIN categories c ON l.category_id = c.id
+`;
+
+const BOOKING_SELECT = `
+  SELECT b.*, l.name AS location_name
+  FROM bookings b
+  LEFT JOIN locations l ON b.location_id = l.id
+`;
+
+// Master lookup tables
+app.get('/api/regions', async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT id, name FROM regions ORDER BY id ASC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/categories', async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT id, name FROM categories ORDER BY id ASC');
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 // Trips (Master)
 app.get('/api/trips', async (_req, res) => {
@@ -109,7 +180,7 @@ app.get('/api/trips/:tripId/locations', async (req, res) => {
   try {
     const { tripId } = req.params;
     const [rows] = await pool.query(
-      'SELECT * FROM locations WHERE trip_id = ? ORDER BY visit_date IS NULL, visit_date ASC, sort_order ASC, id ASC',
+      `${LOCATION_SELECT} WHERE l.trip_id = ? ORDER BY l.visit_date IS NULL, l.visit_date ASC, l.sort_order ASC, l.id ASC`,
       [tripId]
     );
     res.json(rows.map(formatLocationRow));
@@ -125,6 +196,8 @@ app.post('/api/trips/:tripId/locations', async (req, res) => {
       name,
       address = '',
       description = '',
+      region_id = null,
+      category_id = null,
       lat = null,
       lng = null,
       gcj02_lat = null,
@@ -132,6 +205,10 @@ app.post('/api/trips/:tripId/locations', async (req, res) => {
       bd09_lat = null,
       bd09_lng = null,
       visit_date = null,
+      start_time = null,
+      end_time = null,
+      priority = 'P2',
+      booking_status = 'not_booked',
       sort_order
     } = req.body;
     if (!name || !name.trim()) {
@@ -154,13 +231,19 @@ app.post('/api/trips/:tripId/locations', async (req, res) => {
     const gcjLngVal = toNumOrNull(gcj02_lng);
     const bdLatVal = toNumOrNull(bd09_lat);
     const bdLngVal = toNumOrNull(bd09_lng);
-    const dateVal = visit_date && visit_date.trim() ? visit_date.trim() : null;
+    const regionIdVal = toNumOrNull(region_id);
+    const categoryIdVal = toNumOrNull(category_id);
+    const dateVal = visit_date && String(visit_date).trim() ? String(visit_date).trim() : null;
+    const startTimeVal = start_time && String(start_time).trim() ? String(start_time).trim() : null;
+    const endTimeVal = end_time && String(end_time).trim() ? String(end_time).trim() : null;
+    const priorityVal = VALID_PRIORITIES.has(priority) ? priority : 'P2';
+    const bookingStatusVal = VALID_BOOKING_STATUSES.has(booking_status) ? booking_status : 'not_booked';
 
     const [result] = await pool.query(
-      'INSERT INTO locations (trip_id, name, address, description, lat, lng, gcj02_lat, gcj02_lng, bd09_lat, bd09_lng, visit_date, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [tripId, name.trim(), address.trim(), description.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, orderVal]
+      'INSERT INTO locations (trip_id, name, address, description, region_id, category_id, lat, lng, gcj02_lat, gcj02_lng, bd09_lat, bd09_lng, visit_date, start_time, end_time, sort_order, priority, booking_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [tripId, name.trim(), address.trim(), description.trim(), regionIdVal, categoryIdVal, latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, startTimeVal, endTimeVal, orderVal, priorityVal, bookingStatusVal]
     );
-    const [rows] = await pool.query('SELECT * FROM locations WHERE id = ?', [result.insertId]);
+    const [rows] = await pool.query(`${LOCATION_SELECT} WHERE l.id = ?`, [result.insertId]);
     res.status(201).json(formatLocationRow(rows[0]));
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -174,6 +257,8 @@ app.put('/api/locations/:id', async (req, res) => {
       name,
       address = '',
       description = '',
+      region_id = null,
+      category_id = null,
       lat = null,
       lng = null,
       gcj02_lat = null,
@@ -181,6 +266,10 @@ app.put('/api/locations/:id', async (req, res) => {
       bd09_lat = null,
       bd09_lng = null,
       visit_date = null,
+      start_time = null,
+      end_time = null,
+      priority = 'P2',
+      booking_status = 'not_booked',
       sort_order
     } = req.body;
     if (!name || !name.trim()) {
@@ -194,21 +283,27 @@ app.put('/api/locations/:id', async (req, res) => {
     const gcjLngVal = toNumOrNull(gcj02_lng);
     const bdLatVal = toNumOrNull(bd09_lat);
     const bdLngVal = toNumOrNull(bd09_lng);
-    const dateVal = visit_date && visit_date.trim() ? visit_date.trim() : null;
+    const regionIdVal = toNumOrNull(region_id);
+    const categoryIdVal = toNumOrNull(category_id);
+    const dateVal = visit_date && String(visit_date).trim() ? String(visit_date).trim() : null;
+    const startTimeVal = start_time && String(start_time).trim() ? String(start_time).trim() : null;
+    const endTimeVal = end_time && String(end_time).trim() ? String(end_time).trim() : null;
+    const priorityVal = VALID_PRIORITIES.has(priority) ? priority : 'P2';
+    const bookingStatusVal = VALID_BOOKING_STATUSES.has(booking_status) ? booking_status : 'not_booked';
 
     if (sort_order !== undefined && sort_order !== null) {
       await pool.query(
-        'UPDATE locations SET name = ?, address = ?, description = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ?, sort_order = ? WHERE id = ?',
-        [name.trim(), address.trim(), description.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, sort_order, id]
+        'UPDATE locations SET name = ?, address = ?, description = ?, region_id = ?, category_id = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ?, start_time = ?, end_time = ?, priority = ?, booking_status = ?, sort_order = ? WHERE id = ?',
+        [name.trim(), address.trim(), description.trim(), regionIdVal, categoryIdVal, latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, startTimeVal, endTimeVal, priorityVal, bookingStatusVal, sort_order, id]
       );
     } else {
       await pool.query(
-        'UPDATE locations SET name = ?, address = ?, description = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ? WHERE id = ?',
-        [name.trim(), address.trim(), description.trim(), latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, id]
+        'UPDATE locations SET name = ?, address = ?, description = ?, region_id = ?, category_id = ?, lat = ?, lng = ?, gcj02_lat = ?, gcj02_lng = ?, bd09_lat = ?, bd09_lng = ?, visit_date = ?, start_time = ?, end_time = ?, priority = ?, booking_status = ? WHERE id = ?',
+        [name.trim(), address.trim(), description.trim(), regionIdVal, categoryIdVal, latVal, lngVal, gcjLatVal, gcjLngVal, bdLatVal, bdLngVal, dateVal, startTimeVal, endTimeVal, priorityVal, bookingStatusVal, id]
       );
     }
 
-    const [rows] = await pool.query('SELECT * FROM locations WHERE id = ?', [id]);
+    const [rows] = await pool.query(`${LOCATION_SELECT} WHERE l.id = ?`, [id]);
     if (rows.length === 0) return res.status(404).json({ error: 'Location not found' });
     res.json(formatLocationRow(rows[0]));
   } catch (err) {
@@ -235,7 +330,7 @@ app.put('/api/trips/:tripId/locations/reorder', async (req, res) => {
     await conn.commit();
 
     const [rows] = await pool.query(
-      'SELECT * FROM locations WHERE trip_id = ? ORDER BY visit_date IS NULL, visit_date ASC, sort_order ASC, id ASC',
+      `${LOCATION_SELECT} WHERE l.trip_id = ? ORDER BY l.visit_date IS NULL, l.visit_date ASC, l.sort_order ASC, l.id ASC`,
       [tripId]
     );
     res.json(rows.map(formatLocationRow));
@@ -251,6 +346,154 @@ app.delete('/api/locations/:id', async (req, res) => {
   try {
     const { id } = req.params;
     await pool.query('DELETE FROM locations WHERE id = ?', [id]);
+    res.json({ deleted: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Bookings (Central reservation register)
+app.get('/api/trips/:tripId/bookings', async (req, res) => {
+  try {
+    const { tripId } = req.params;
+    const [rows] = await pool.query(
+      `${BOOKING_SELECT} WHERE b.trip_id = ? ORDER BY b.booking_date IS NULL, b.booking_date ASC, b.sort_order ASC, b.id ASC`,
+      [tripId]
+    );
+    res.json(rows.map(formatBookingRow));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/trips/:tripId/bookings', async (req, res) => {
+  try {
+    const { tripId } = req.params;
+    const {
+      location_id = null,
+      title,
+      booking_type = 'other',
+      provider = '',
+      reference_no = '',
+      booking_date = null,
+      end_date = null,
+      cost_cny = null,
+      status = 'pending',
+      notes = '',
+      sort_order
+    } = req.body;
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Booking title is required' });
+    }
+
+    let orderVal = sort_order;
+    if (orderVal === undefined || orderVal === null) {
+      const [maxRows] = await pool.query(
+        'SELECT COALESCE(MAX(sort_order), 0) + 1 AS nextOrder FROM bookings WHERE trip_id = ?',
+        [tripId]
+      );
+      orderVal = maxRows[0].nextOrder;
+    }
+
+    const toNumOrNull = (v) => (v !== '' && v !== null && v !== undefined && !isNaN(Number(v)) ? Number(v) : null);
+    const locIdVal = toNumOrNull(location_id);
+    const costVal = toNumOrNull(cost_cny);
+    const dateVal = booking_date && String(booking_date).trim() ? String(booking_date).trim() : null;
+    const endDateVal = end_date && String(end_date).trim() ? String(end_date).trim() : null;
+    const statusVal = VALID_BOOKING_STATUSES.has(status) ? status : 'pending';
+
+    const [result] = await pool.query(
+      'INSERT INTO bookings (trip_id, location_id, title, booking_type, provider, reference_no, booking_date, end_date, sort_order, cost_cny, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [tripId, locIdVal, title.trim(), (booking_type || 'other').trim(), provider.trim() || null, reference_no.trim() || null, dateVal, endDateVal, orderVal, costVal, statusVal, notes.trim() || null]
+    );
+    const [rows] = await pool.query(`${BOOKING_SELECT} WHERE b.id = ?`, [result.insertId]);
+    res.status(201).json(formatBookingRow(rows[0]));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/bookings/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      location_id = null,
+      title,
+      booking_type = 'other',
+      provider = '',
+      reference_no = '',
+      booking_date = null,
+      end_date = null,
+      cost_cny = null,
+      status = 'pending',
+      notes = '',
+      sort_order
+    } = req.body;
+    if (!title || !title.trim()) {
+      return res.status(400).json({ error: 'Booking title is required' });
+    }
+
+    const toNumOrNull = (v) => (v !== '' && v !== null && v !== undefined && !isNaN(Number(v)) ? Number(v) : null);
+    const locIdVal = toNumOrNull(location_id);
+    const costVal = toNumOrNull(cost_cny);
+    const dateVal = booking_date && String(booking_date).trim() ? String(booking_date).trim() : null;
+    const endDateVal = end_date && String(end_date).trim() ? String(end_date).trim() : null;
+    const statusVal = VALID_BOOKING_STATUSES.has(status) ? status : 'pending';
+
+    if (sort_order !== undefined && sort_order !== null) {
+      await pool.query(
+        'UPDATE bookings SET location_id = ?, title = ?, booking_type = ?, provider = ?, reference_no = ?, booking_date = ?, end_date = ?, sort_order = ?, cost_cny = ?, status = ?, notes = ? WHERE id = ?',
+        [locIdVal, title.trim(), (booking_type || 'other').trim(), provider.trim() || null, reference_no.trim() || null, dateVal, endDateVal, sort_order, costVal, statusVal, notes.trim() || null, id]
+      );
+    } else {
+      await pool.query(
+        'UPDATE bookings SET location_id = ?, title = ?, booking_type = ?, provider = ?, reference_no = ?, booking_date = ?, end_date = ?, cost_cny = ?, status = ?, notes = ? WHERE id = ?',
+        [locIdVal, title.trim(), (booking_type || 'other').trim(), provider.trim() || null, reference_no.trim() || null, dateVal, endDateVal, costVal, statusVal, notes.trim() || null, id]
+      );
+    }
+    const [rows] = await pool.query(`${BOOKING_SELECT} WHERE b.id = ?`, [id]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Booking not found' });
+    res.json(formatBookingRow(rows[0]));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/trips/:tripId/bookings/reorder', async (req, res) => {
+  const conn = await pool.getConnection();
+  try {
+    const { tripId } = req.params;
+    const { orderedIds } = req.body;
+    if (!Array.isArray(orderedIds)) {
+      return res.status(400).json({ error: 'orderedIds array is required' });
+    }
+
+    await conn.beginTransaction();
+    for (let i = 0; i < orderedIds.length; i++) {
+      await conn.query(
+        'UPDATE bookings SET sort_order = ? WHERE id = ? AND trip_id = ?',
+        [i + 1, orderedIds[i], tripId]
+      );
+    }
+    await conn.commit();
+
+    const [rows] = await pool.query(
+      `${BOOKING_SELECT} WHERE b.trip_id = ? ORDER BY b.booking_date IS NULL, b.booking_date ASC, b.sort_order ASC, b.id ASC`,
+      [tripId]
+    );
+    res.json(rows.map(formatBookingRow));
+  } catch (err) {
+    await conn.rollback();
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.delete('/api/bookings/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    await pool.query('DELETE FROM bookings WHERE id = ?', [id]);
     res.json({ deleted: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
