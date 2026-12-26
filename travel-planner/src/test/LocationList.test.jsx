@@ -19,6 +19,7 @@ describe('LocationList Component', () => {
     const handleAdd = vi.fn();
     render(<LocationList locations={sampleLocations} onAddLocation={handleAdd} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /Insert/i }));
     fireEvent.click(screen.getByRole('button', { name: /Add Location/i }));
 
     expect(screen.getByText('Location name is required')).toBeInTheDocument();
@@ -29,6 +30,7 @@ describe('LocationList Component', () => {
     const handleAdd = vi.fn();
     render(<LocationList locations={sampleLocations} onAddLocation={handleAdd} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /Insert/i }));
     // Enter out-of-range coordinates
     fireEvent.change(screen.getByPlaceholderText('Enter location name'), { target: { value: 'Invalid Coords Spot' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 1\.3521/), { target: { value: '150' } });
@@ -45,6 +47,7 @@ describe('LocationList Component', () => {
     const handleAdd = vi.fn();
     render(<LocationList locations={sampleLocations} onAddLocation={handleAdd} />);
 
+    fireEvent.click(screen.getByRole('button', { name: /Insert/i }));
     fireEvent.change(screen.getByPlaceholderText('Enter location name'), { target: { value: 'Sentosa' } });
     fireEvent.change(screen.getByPlaceholderText('Enter address'), { target: { value: 'Resort Island' } });
     fireEvent.change(screen.getByPlaceholderText(/e\.g\., 1\.3521/), { target: { value: '1.25' } });

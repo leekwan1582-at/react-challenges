@@ -3,10 +3,43 @@ import "bootstrap/dist/css/bootstrap.min.css"
 import Map from "./Map"
 import LocationList from "./LocationList"
 import { api } from "./api/client"
-import { downloadTripReport } from "./utils/tripReport"
+import { downloadTripReport, formatBookingDateRange } from "./utils/tripReport"
 import "./App.css"
 
 const STORAGE_KEY = "travel_planner_locations"
+
+const BOOKING_STATUS_META = {
+  confirmed: { label: 'Confirmed', badgeClass: 'bg-success' },
+  pending: { label: 'Pending', badgeClass: 'bg-warning text-dark' },
+  not_booked: { label: 'Not Booked', badgeClass: 'bg-danger' },
+  optional: { label: 'Optional', badgeClass: 'bg-info text-dark' },
+  cancelled: { label: 'Cancelled', badgeClass: 'bg-secondary' }
+}
+
+const BOOKING_TYPES = [
+  'flight',
+  'train',
+  'hotel',
+  'car',
+  'attraction',
+  'restaurant',
+  'tour',
+  'other'
+]
+
+const emptyBookingForm = {
+  id: null,
+  title: '',
+  location_id: '',
+  booking_date: '',
+  end_date: '',
+  booking_type: 'other',
+  provider: '',
+  reference_no: '',
+  cost_cny: '',
+  status: 'pending',
+  notes: ''
+}
 
 const initialLocations = [
   { id: 1, name: 'Marina Bay Sands', address: '10 Bayfront Ave, Singapore 018956', lat: '1.2838', lng: '103.8591', visit_date: null, sort_order: 1 },
@@ -32,6 +65,19 @@ function loadLocalLocations() {
 export default function App() {
   const [useBackend, setUseBackend] = useState(false)
   const [trips, setTrips] = useState([])
+  const [regions, setRegions] = useState([
+    { id: 1, name: '大理白族自治州' },
+    { id: 2, name: '丽江市' },
+    { id: 3, name: '昆明市' },
+    { id: 4, name: '其他' }
+  ])
+  const [categories, setCategories] = useState([
+    { id: 1, name: '景点' },
+    { id: 2, name: '交通' },
+    { id: 3, name: '住宿' },
+    { id: 4, name: '餐饮' },
+    { id: 5, name: '其他' }
+  ])
   const [activeTripId, setActiveTripId] = useState(null)
   const [locations, setLocations] = useState(loadLocalLocations)
   const [selectedCoords, setSelectedCoords] = useState(null)
@@ -41,6 +87,11 @@ export default function App() {
   // Trip modal state: null | { mode: 'create' | 'edit', title: string, description: string }
   const [tripModal, setTripModal] = useState(null)
   const [showReportMenu, setShowReportMenu] = useState(false)
+
+  // Bookings state
+  const [bookings, setBookings] = useState([])
+  const [showBookingsModal, setShowBookingsModal] = useState(false)
+  const [bookingForm, setBookingForm] = useState(emptyBookingForm)
 
   // Load trips from MariaDB backend if available
   const loadTrips = useCallback(async () => {
@@ -54,6 +105,7 @@ export default function App() {
         } else {
           setActiveTripId(null)
           setLocations([])
+          setBookings([])
         }
       }
     } catch {
@@ -64,11 +116,16 @@ export default function App() {
 
   useEffect(() => {
     loadTrips()
+    api.getRegions().then((data) => Array.isArray(data) && setRegions(data)).catch(() => {})
+    api.getCategories().then((data) => Array.isArray(data) && setCategories(data)).catch(() => {})
   }, [loadTrips])
 
-  // Load locations for active trip when using backend
+  // Load locations and bookings for active trip when using backend
   useEffect(() => {
-    if (!useBackend || !activeTripId) return
+    if (!useBackend || !activeTripId) {
+      setBookings([])
+      return
+    }
     let cancelled = false
     api
       .getLocations(activeTripId)
@@ -79,6 +136,14 @@ export default function App() {
         }
       })
       .catch((err) => console.error("Failed to load trip locations", err))
+    api
+      .getBookings(activeTripId)
+      .then((rows) => {
+        if (!cancelled && Array.isArray(rows)) {
+          setBookings(rows)
+        }
+      })
+      .catch((err) => console.error("Failed to load trip bookings", err))
     return () => {
       cancelled = true
     }
@@ -128,7 +193,10 @@ export default function App() {
       const remaining = trips.filter((t) => t.id !== activeTripId)
       setTrips(remaining)
       setActiveTripId(remaining.length > 0 ? remaining[0].id : null)
-      if (remaining.length === 0) setLocations([])
+      if (remaining.length === 0) {
+        setLocations([])
+        setBookings([])
+      }
     } catch (err) {
       alert(err.message)
     }
@@ -241,6 +309,94 @@ export default function App() {
     })
   }
 
+  const handleSaveBooking = async (e) => {
+    e.preventDefault()
+    if (!activeTripId || !bookingForm.title.trim()) return
+    const payload = {
+      title: bookingForm.title.trim(),
+      location_id: bookingForm.location_id ? Number(bookingForm.location_id) : null,
+      booking_date: bookingForm.booking_date || null,
+      end_date: bookingForm.end_date || null,
+      booking_type: bookingForm.booking_type || 'other',
+      provider: bookingForm.provider.trim() || null,
+      reference_no: bookingForm.reference_no.trim() || null,
+      cost_cny: bookingForm.cost_cny !== '' ? Number(bookingForm.cost_cny) : null,
+      status: bookingForm.status || 'pending',
+      notes: bookingForm.notes.trim() || null
+    }
+    try {
+      if (bookingForm.id) {
+        await api.updateBooking(bookingForm.id, payload)
+      } else {
+        await api.createBooking(activeTripId, payload)
+      }
+      const updated = await api.getBookings(activeTripId)
+      setBookings(Array.isArray(updated) ? updated : [])
+      setBookingForm(emptyBookingForm)
+    } catch (err) {
+      alert(err.message)
+    }
+  }
+
+  const handleEditBooking = (booking) => {
+    setBookingForm({
+      id: booking.id,
+      title: booking.title || '',
+      location_id: booking.location_id ? String(booking.location_id) : '',
+      booking_date: booking.booking_date || '',
+      end_date: booking.end_date || '',
+      booking_type: booking.booking_type || 'other',
+      provider: booking.provider || '',
+      reference_no: booking.reference_no || '',
+      cost_cny: booking.cost_cny !== null && booking.cost_cny !== undefined ? String(booking.cost_cny) : '',
+      status: booking.status || 'pending',
+      notes: booking.notes || ''
+    })
+  }
+
+  const handleDeleteBooking = async (id) => {
+    if (!window.confirm('Delete this booking?')) return
+    try {
+      await api.deleteBooking(id)
+      setBookings((prev) => prev.filter((b) => b.id !== id))
+      if (bookingForm.id === id) setBookingForm(emptyBookingForm)
+    } catch (err) {
+      alert(err.message)
+    }
+  }
+
+  const handleMoveBooking = async (index, delta) => {
+    const targetIndex = index + delta
+    if (targetIndex < 0 || targetIndex >= bookings.length) return
+
+    const reordered = [...bookings]
+    const [moved] = reordered.splice(index, 1)
+    reordered.splice(targetIndex, 0, moved)
+
+    setBookings(reordered)
+
+    if (useBackend && activeTripId) {
+      try {
+        const updated = await api.reorderBookings(
+          activeTripId,
+          reordered.map((b) => b.id)
+        )
+        setBookings(updated)
+      } catch (err) {
+        console.error("Failed to reorder bookings", err)
+      }
+    }
+  }
+
+  const bookingCounts = bookings.reduce(
+    (acc, b) => {
+      const key = b.status || 'pending'
+      acc[key] = (acc[key] || 0) + 1
+      return acc
+    },
+    { confirmed: 0, pending: 0, not_booked: 0, optional: 0, cancelled: 0 }
+  )
+
   const handleSelectLocation = (location) => {
     setActiveLocation(location)
   }
@@ -300,6 +456,16 @@ export default function App() {
                 >
                   <i className="fas fa-trash me-1"></i>Delete Trip
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-info btn-sm"
+                  onClick={() => {
+                    setBookingForm(emptyBookingForm)
+                    setShowBookingsModal(true)
+                  }}
+                >
+                  <i className="fas fa-ticket-alt me-1"></i>Bookings ({bookings.length})
+                </button>
                 <div className="btn-group position-relative">
                   <button
                     type="button"
@@ -319,7 +485,7 @@ export default function App() {
                           className="dropdown-item"
                           onClick={() => {
                             setShowReportMenu(false)
-                            downloadTripReport(activeTrip, locations, 'html')
+                            downloadTripReport(activeTrip, locations, 'html', bookings)
                           }}
                         >
                           HTML (.html)
@@ -331,7 +497,7 @@ export default function App() {
                           className="dropdown-item"
                           onClick={() => {
                             setShowReportMenu(false)
-                            downloadTripReport(activeTrip, locations, 'docx')
+                            downloadTripReport(activeTrip, locations, 'docx', bookings)
                           }}
                         >
                           Word (.docx)
@@ -343,7 +509,7 @@ export default function App() {
                           className="dropdown-item"
                           onClick={() => {
                             setShowReportMenu(false)
-                            downloadTripReport(activeTrip, locations, 'md')
+                            downloadTripReport(activeTrip, locations, 'md', bookings)
                           }}
                         >
                           Markdown (.md)
@@ -374,6 +540,8 @@ export default function App() {
         <div className="col-lg-4 h-100">
           <LocationList
             locations={locations}
+            regions={regions}
+            categories={categories}
             activeLocation={activeLocation}
             onSelectLocation={handleSelectLocation}
             onAddLocation={handleAddLocation}
@@ -450,6 +618,320 @@ export default function App() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Booking Tracker Modal */}
+      {showBookingsModal && activeTrip && (
+        <div
+          className="modal fade show d-block"
+          tabIndex="-1"
+          role="dialog"
+          aria-modal="true"
+          style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)', zIndex: 1055 }}
+        >
+          <div
+            className="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"
+            role="document"
+          >
+            <div className="modal-content shadow border-0">
+              <div className="modal-header">
+                <h5 className="modal-title mb-0">
+                  <i className="fas fa-ticket-alt me-2 text-info"></i>
+                  Booking Tracker — {activeTrip.title}
+                </h5>
+                <button
+                  type="button"
+                  className="btn-close"
+                  aria-label="Close"
+                  onClick={() => {
+                    setShowBookingsModal(false)
+                    setBookingForm(emptyBookingForm)
+                  }}
+                ></button>
+              </div>
+              <div className="modal-body">
+                <div className="d-flex flex-wrap gap-2 mb-3 align-items-center">
+                  <span className="badge bg-success">Confirmed: {bookingCounts.confirmed}</span>
+                  <span className="badge bg-warning text-dark">Pending: {bookingCounts.pending}</span>
+                  <span className="badge bg-danger">Not Booked: {bookingCounts.not_booked}</span>
+                  <span className="badge bg-info text-dark">Optional: {bookingCounts.optional}</span>
+                  {bookingCounts.cancelled > 0 && (
+                    <span className="badge bg-secondary">Cancelled: {bookingCounts.cancelled}</span>
+                  )}
+                </div>
+
+                <div className="table-wrap mb-4" style={{ overflowX: 'auto' }}>
+                  <table className="table table-sm table-hover align-middle mb-0">
+                    <thead className="table-light">
+                      <tr>
+                        <th>#</th>
+                        <th>Item</th>
+                        <th>Date</th>
+                        <th>Provider</th>
+                        <th>Ref No.</th>
+                        <th className="text-end">Cost (CNY)</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bookings.length === 0 ? (
+                        <tr>
+                          <td colSpan="8" className="text-center text-muted py-3">
+                            No bookings yet. Use the form below to add one.
+                          </td>
+                        </tr>
+                      ) : (
+                        bookings.map((b, idx) => {
+                          const meta = BOOKING_STATUS_META[b.status] || {
+                            label: b.status || 'Pending',
+                            badgeClass: 'bg-secondary'
+                          }
+                          return (
+                            <tr key={b.id}>
+                              <td>{idx + 1}</td>
+                              <td>
+                                <strong>{b.title}</strong>
+                                {b.location_name && (
+                                  <small className="d-block text-muted">
+                                    <i className="fas fa-map-marker-alt me-1"></i>
+                                    {b.location_name}
+                                  </small>
+                                )}
+                              </td>
+                              <td className="text-nowrap">{formatBookingDateRange(b.booking_date, b.end_date)}</td>
+                              <td>{b.provider || '-'}</td>
+                              <td>{b.reference_no || '-'}</td>
+                              <td className="text-end">
+                                {b.cost_cny !== null && b.cost_cny !== undefined
+                                  ? Number(b.cost_cny).toFixed(2)
+                                  : '-'}
+                              </td>
+                              <td>
+                                <span className={`badge ${meta.badgeClass}`}>{meta.label}</span>
+                              </td>
+                              <td className="text-nowrap">
+                                <div className="btn-group btn-group-sm">
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline-secondary"
+                                    title="Move Up"
+                                    disabled={idx === 0}
+                                    onClick={() => handleMoveBooking(idx, -1)}
+                                  >
+                                    <i className="fas fa-arrow-up"></i>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline-secondary"
+                                    title="Move Down"
+                                    disabled={idx === bookings.length - 1}
+                                    onClick={() => handleMoveBooking(idx, 1)}
+                                  >
+                                    <i className="fas fa-arrow-down"></i>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline-primary"
+                                    title="Edit Booking"
+                                    onClick={() => handleEditBooking(b)}
+                                  >
+                                    <i className="fas fa-edit"></i>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline-danger"
+                                    title="Delete Booking"
+                                    onClick={() => handleDeleteBooking(b.id)}
+                                  >
+                                    <i className="fas fa-trash"></i>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          )
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <form onSubmit={handleSaveBooking} className="border rounded p-3 bg-light">
+                  <h6 className="mb-3">
+                    {bookingForm.id ? 'Edit Booking' : 'Add Booking'}
+                  </h6>
+                  <div className="row g-2 mb-2">
+                    <div className="col-md-4">
+                      <label className="form-label form-label-sm mb-1">Title *</label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        placeholder="e.g., KMG → Dali Train"
+                        value={bookingForm.title}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, title: e.target.value }))
+                        }
+                        required
+                      />
+                    </div>
+                    <div className="col-md-4">
+                      <label className="form-label form-label-sm mb-1">Linked Location</label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={bookingForm.location_id}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, location_id: e.target.value }))
+                        }
+                      >
+                        <option value="">None</option>
+                        {locations.map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-md-2">
+                      <label className="form-label form-label-sm mb-1">Date / Check-in</label>
+                      <input
+                        type="date"
+                        className="form-control form-control-sm"
+                        value={bookingForm.booking_date}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, booking_date: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-md-2">
+                      <label className="form-label form-label-sm mb-1">End / Check-out</label>
+                      <input
+                        type="date"
+                        className="form-control form-control-sm"
+                        min={bookingForm.booking_date || undefined}
+                        value={bookingForm.end_date}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, end_date: e.target.value }))
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div className="row g-2 mb-2">
+                    <div className="col-md-3">
+                      <label className="form-label form-label-sm mb-1">Type</label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={bookingForm.booking_type}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, booking_type: e.target.value }))
+                        }
+                      >
+                        {BOOKING_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="col-md-3">
+                      <label className="form-label form-label-sm mb-1">Provider</label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        placeholder="e.g., 12306 / Trip.com"
+                        value={bookingForm.provider}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, provider: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-md-2">
+                      <label className="form-label form-label-sm mb-1">Ref No.</label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        placeholder="Ref"
+                        value={bookingForm.reference_no}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, reference_no: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-md-2">
+                      <label className="form-label form-label-sm mb-1">Cost (CNY)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        className="form-control form-control-sm"
+                        placeholder="0.00"
+                        value={bookingForm.cost_cny}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, cost_cny: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-md-2">
+                      <label className="form-label form-label-sm mb-1">Status</label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={bookingForm.status}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, status: e.target.value }))
+                        }
+                      >
+                        {Object.entries(BOOKING_STATUS_META).map(([val, meta]) => (
+                          <option key={val} value={val}>
+                            {meta.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="row g-2 align-items-end">
+                    <div className="col-md-8">
+                      <label className="form-label form-label-sm mb-1">Notes</label>
+                      <input
+                        type="text"
+                        className="form-control form-control-sm"
+                        placeholder="Optional booking notes..."
+                        value={bookingForm.notes}
+                        onChange={(e) =>
+                          setBookingForm((prev) => ({ ...prev, notes: e.target.value }))
+                        }
+                      />
+                    </div>
+                    <div className="col-md-4 d-flex justify-content-end gap-2">
+                      {bookingForm.id && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-secondary"
+                          onClick={() => setBookingForm(emptyBookingForm)}
+                        >
+                          Cancel Edit
+                        </button>
+                      )}
+                      <button type="submit" className="btn btn-sm btn-primary">
+                        {bookingForm.id ? 'Update Booking' : 'Save Booking'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+              <div className="modal-footer bg-light">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    setShowBookingsModal(false)
+                    setBookingForm(emptyBookingForm)
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
