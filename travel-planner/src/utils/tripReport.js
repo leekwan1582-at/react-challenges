@@ -8,8 +8,8 @@ import {
 } from 'docx';
 
 function getReportProtocol() {
-  const raw = import.meta.env.VITE_REPORT_OPTIONS || 'https';
-  return String(raw).trim().replace(/:\/\/$/, '') || 'https';
+  const raw = import.meta.env.VITE_REPORT_OPTIONS || 'baidumap';
+  return String(raw).trim().replace(/:\/\/$/, '') || 'baidumap';
 }
 
 export function buildBaiduMapUrl(loc, protocol = 'https') {
